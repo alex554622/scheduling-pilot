@@ -547,6 +547,36 @@ function TimecardsPage() {
     for (const [k, v] of m) m.set(k, t("Scheduled {times}", { times: v }));
     return m;
   }, [detailed, scheduledShifts, t]);
+  /**
+   * The days the person had a published shift, by the day it starts, whatever
+   * the lateness rules. A day with no punches and no shift is a day off, not a
+   * missing punch.
+   */
+  const shiftDaysQ = useQuery({
+    queryKey: ["timecard-shift-days", targetUserId, rangeStart.toISOString(), rangeEnd.toISOString()],
+    enabled: !!targetUserId,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("shifts")
+        .select("starts_at")
+        .eq("employee_id", targetUserId!)
+        .eq("published", true)
+        .gte("starts_at", rangeStart.toISOString())
+        .lt("starts_at", rangeEnd.toISOString());
+      if (error) throw error;
+      return new Set((data ?? []).map((s) => toDayString(new Date(s.starts_at))));
+    },
+  });
+  /** The note for a day with no punches: the absence, "No punches" or "Off". */
+  const noPunchNote = (date: Date) => {
+    const key = toDayString(date);
+    const off = absenceByDay.get(key);
+    if (off) return absenceLabel(off);
+    // Until the schedule has loaded, don't call a working day a day off.
+    if (shiftDaysQ.data && !shiftDaysQ.data.has(key)) return t("Off · not scheduled");
+    return t("No punches");
+  };
   /** "Late 12m" or "Not scheduled" for a printed or exported line; null otherwise. */
   const lateText = (punchId: string) => {
     if (unscheduled.has(punchId)) return t("Not scheduled");
@@ -1344,9 +1374,7 @@ function TimecardsPage() {
             hours: "0h 00m",
             scheduled: scheduledByDay.get(toDayString(r.date)) ?? undefined,
             notes: [
-              absenceByDay.has(toDayString(r.date))
-                ? absenceLabel(absenceByDay.get(toDayString(r.date))!)
-                : t("No punches"),
+              noPunchNote(r.date),
               ...(commentsByDay.get(toDayString(r.date)) ?? []).map(quoted),
             ]
               .filter(Boolean)
@@ -1514,6 +1542,7 @@ function TimecardsPage() {
         ? absenceLabel(absenceByDay.get(toDayString(r.date))!)
         : null,
       comments: (commentsByDay.get(toDayString(r.date)) ?? []).map(quoted),
+      emptyNote: r.pairs.length === 0 ? noPunchNote(r.date) : null,
       scheduled: scheduledByDay.get(toDayString(r.date)) ?? null,
       pairs: r.pairs.map((p) => ({
         inAt: p.in.at,

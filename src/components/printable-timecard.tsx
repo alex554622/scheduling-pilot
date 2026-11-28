@@ -29,6 +29,8 @@ export interface PrintableDay {
   date: Date;
   /** A day off on it — "Sick", "Vacation"… — or null. */
   absence?: string | null;
+  /** What a day with no punches says: the absence, "No punches", or "Off · not scheduled". */
+  emptyNote?: string | null;
   /** A supervisor's comments on the day, ready to print. */
   comments?: string[];
   /** The published schedule for the day, "Scheduled 9:00 AM – 5:00 PM"; detailed card only. */
@@ -221,7 +223,7 @@ export function PrintableTimecard({
                   <Td>—</Td>
                   <Td className="text-right">0h 00m</Td>
                   <Td className="text-left text-neutral-500">
-                    {[day.absence ?? t("No punches"), ...(day.comments ?? [])].join(" · ")}
+                    {[day.emptyNote ?? day.absence ?? t("No punches"), ...(day.comments ?? [])].join(" · ")}
                   </Td>
                 </tr>,
                 subtotal,

@@ -3,6 +3,7 @@ export const timecards: Record<string, string> = {
   // Timecards page
   Unnamed: "Sin nombre",
   "No punches": "Sin registros",
+  "Off · not scheduled": "Libre · sin turno",
   "Still clocked in": "Aún con entrada registrada",
   "Off-site punch": "Registro fuera del sitio",
   "Late {n}m": "Tarde {n} min",
