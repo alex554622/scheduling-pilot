@@ -568,6 +568,39 @@ export type Database = {
         }
         Relationships: []
       }
+      timecard_approvals: {
+        Row: {
+          id: string
+          company_id: string
+          user_id: string
+          period_start: string
+          period_end: string
+          approved_by: string | null
+          approved_by_name: string | null
+          approved_at: string
+        }
+        Insert: {
+          id?: string
+          company_id: string
+          user_id: string
+          period_start: string
+          period_end: string
+          approved_by?: string | null
+          approved_by_name?: string | null
+          approved_at?: string
+        }
+        Update: {
+          id?: string
+          company_id?: string
+          user_id?: string
+          period_start?: string
+          period_end?: string
+          approved_by?: string | null
+          approved_by_name?: string | null
+          approved_at?: string
+        }
+        Relationships: []
+      }
       meal_break_adjustments: {
         Row: {
           id: string

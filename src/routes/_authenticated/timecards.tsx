@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   AlertTriangle,
+  BadgeCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -73,6 +74,13 @@ import {
   type SimplePunch,
 } from "@/lib/timecard-totals";
 import { fromDayString, toDayString } from "@/lib/day-string";
+import {
+  approvalState,
+  approvalToRemove,
+  canApprovePeriod,
+  isDayApproved,
+  type TimecardApproval,
+} from "@/lib/timecard-approval";
 import { localeTag, useT } from "@/lib/i18n";
 
 /**
@@ -582,6 +590,114 @@ function TimecardsPage() {
       return data ?? [];
     },
   });
+  // Approval of this person's pay period. Any approval touching the period is
+  // read, so a week inside an approved fortnight (or a fortnight with one week
+  // approved) says so. A database without the table yet reads as "not
+  // approved", with no buttons, rather than a broken card.
+  /** The company the card belongs to: the picked person's, or the viewer's own. */
+  const cardCompanyId =
+    targetUserId && targetUserId !== user?.id
+      ? (roster.find((m) => m.id === targetUserId)?.company_id ?? company?.id)
+      : company?.id;
+  const approvalsQ = useQuery<TimecardApproval[]>({
+    queryKey: ["timecard-approvals", targetUserId, cardCompanyId, periodFirstDay, periodLastDay],
+    enabled: !!targetUserId && !!cardCompanyId,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("timecard_approvals")
+        .select(
+          "id, user_id, company_id, period_start, period_end, approved_by, approved_by_name, approved_at",
+        )
+        .eq("user_id", targetUserId!)
+        .eq("company_id", cardCompanyId!)
+        .lte("period_start", periodLastDay)
+        .gte("period_end", periodFirstDay)
+        .order("period_start", { ascending: true });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const approvals = useMemo(() => approvalsQ.data ?? [], [approvalsQ.data]);
+  const approval = approvalState(approvals, periodFirstDay, periodLastDay);
+  /** Whether this day's punches are locked by an approval. */
+  const dayLocked = (d: Date) => isDayApproved(approvals, toDayString(d));
+  /**
+   * Whether Approve / Un-approve show: the people who may edit this card. The
+   * table's policies refuse anyone else regardless.
+   */
+  const canApprove = canEditCard && !!targetUserId && !approvalsQ.error;
+  const [approvalErr, setApprovalErr] = useState<string | null>(null);
+  const invalidateApprovals = () => void qc.invalidateQueries({ queryKey: ["timecard-approvals"] });
+  const approve = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("timecard_approvals").insert({
+        company_id: cardCompanyId!,
+        user_id: targetUserId!,
+        period_start: periodFirstDay,
+        period_end: periodLastDay,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      setApprovalErr(null);
+      invalidateApprovals();
+    },
+    onError: (e: Error) => {
+      setApprovalErr(translateRuleMessage(e.message) ?? e.message);
+      invalidateApprovals();
+    },
+  });
+  const unapprove = useMutation({
+    mutationFn: async (id: string) => {
+      const { error, count } = await supabase
+        .from("timecard_approvals")
+        .delete({ count: "exact" })
+        .eq("id", id);
+      if (error) throw error;
+      // RLS turns a refused delete into "nothing deleted", not an error.
+      if (!count) throw new Error(t("You can't un-approve this time card."));
+    },
+    onSuccess: () => {
+      setApprovalErr(null);
+      invalidateApprovals();
+    },
+    onError: (e: Error) => {
+      setApprovalErr(translateRuleMessage(e.message) ?? e.message);
+      invalidateApprovals();
+    },
+  });
+  /** "Nov 20, 2026, 3:04 PM" — when an approval was made. */
+  const fmtApprovedAt = (iso: string) =>
+    new Date(iso).toLocaleString(localeTag(), {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  const fmtSpan = (a: TimecardApproval) =>
+    `${fmtDate(fromDayString(a.period_start))} – ${fmtDate(fromDayString(a.period_end))}`;
+  /**
+   * The approval line, as the card, the print and the PDF all say it:
+   * "Approved by Ana Ruiz on Nov 20, 2026, 3:04 PM", "Not approved", or which
+   * part is approved.
+   */
+  const approvalText = (() => {
+    if (approvalsQ.error) return null;
+    if (approval.kind === "none") return t("Not approved");
+    if (approval.kind === "partial")
+      return t("Partly approved: {periods}", {
+        periods: approval.approvals.map(fmtSpan).join(", "),
+      });
+    const a = approval.approval;
+    const who = a.approved_by_name || t("a manager");
+    const line = t("Approved by {name} on {date}", {
+      name: who,
+      date: fmtApprovedAt(a.approved_at),
+    });
+    return approval.exact ? line : `${line} (${t("as part of {period}", { period: fmtSpan(a) })})`;
+  })();
   const allNotes = notesQ.data;
   /** The Notes section at the foot of the card: period notes and OT slips. */
   const notes = useMemo(() => (allNotes ?? []).filter((n) => n.kind !== "day"), [allNotes]);
@@ -1272,6 +1388,8 @@ function TimecardsPage() {
       employeeName,
       position: employeePosition,
       periodLabel: period === "week" ? t("Weekly") : t("Bi-weekly"),
+      approval: approvalText,
+      approved: approval.kind === "approved",
       title: detailed ? t("Detailed time card") : t("Employee timecard"),
       notes: detailed
         ? notes.map((n) => ({
@@ -1378,6 +1496,8 @@ function TimecardsPage() {
     employeeName,
     position: employeePosition,
     periodLabel: period === "week" ? t("Weekly") : t("Bi-weekly"),
+    approval: approvalText,
+    approved: approval.kind === "approved",
     rangeStart,
     rangeEnd,
     absences: absenceSummary.map((a) => ({ label: a.label, days: daysText(a.days) })),
@@ -1720,7 +1840,7 @@ function TimecardsPage() {
                 {t("Print")}
               </Button>
             )}
-            {canEditCard && (
+            {canEditCard && approval.kind !== "approved" && (
               <Button
                 variant="outline"
                 size="sm"
@@ -2100,6 +2220,70 @@ function TimecardsPage() {
 
         {!viewingAll && (
           <>
+            {/* Approval of this pay period: who and when, and the way to give
+              or take it back. An approved period's punches are locked. */}
+            {approvalText && (
+              <div
+                className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm ${
+                  approval.kind === "approved"
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200"
+                    : "border-border bg-card text-muted-foreground"
+                }`}
+              >
+                <BadgeCheck
+                  className={`h-5 w-5 shrink-0 ${approval.kind === "approved" ? "" : "opacity-50"}`}
+                />
+                <div className="min-w-0 flex-1">
+                  <p
+                    className={`font-medium ${approval.kind === "approved" ? "" : "text-foreground"}`}
+                  >
+                    {approvalText}
+                  </p>
+                  {approval.kind !== "none" && canEditCard && (
+                    <p className="mt-0.5 text-xs opacity-80">
+                      {t("Approved days are locked. Un-approve the period to change its punches.")}
+                    </p>
+                  )}
+                  {approvalErr && <p className="mt-0.5 text-xs text-destructive">{approvalErr}</p>}
+                </div>
+                {canApprove &&
+                  canApprovePeriod(
+                    approvals,
+                    periodFirstDay,
+                    periodLastDay,
+                    toDayString(new Date()),
+                  ) && (
+                    <Button
+                      size="sm"
+                      onClick={() => approve.mutate()}
+                      disabled={approve.isPending}
+                      title={t("Mark this pay period as checked and final")}
+                    >
+                      {approve.isPending ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <BadgeCheck className="mr-2 h-4 w-4" />
+                      )}
+                      {period === "week" ? t("Approve week") : t("Approve 2 weeks")}
+                    </Button>
+                  )}
+                {canApprove &&
+                  (() => {
+                    const a = approvalToRemove(approvals, periodFirstDay, periodLastDay);
+                    return a ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => unapprove.mutate(a.id)}
+                        disabled={unapprove.isPending}
+                      >
+                        {unapprove.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        {t("Un-approve")}
+                      </Button>
+                    ) : null;
+                  })()}
+              </div>
+            )}
             <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
               <div
                 className={`grid ${showDayActions ? "grid-cols-[1fr_2fr_1fr_auto]" : "grid-cols-[1fr_2fr_1fr]"} border-b border-border bg-muted/30 px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground`}
@@ -2188,7 +2372,9 @@ function TimecardsPage() {
                               autoMs={p.autoMealMs}
                               adjustment={mealAdj.get(p.in.id)}
                               canReport={targetUserId === user?.id && p.ruleMealMs > 0}
-                              canCorrect={canEditCard && targetUserId !== user?.id}
+                              canCorrect={
+                                canEditCard && targetUserId !== user?.id && !dayLocked(r.date)
+                              }
                               target={{
                                 inPunchId: p.in.id,
                                 shiftLabel: `${fmtDate(r.date)} · ${fmtTime(p.in.at, cardRules.punch_round_minutes)} – ${fmtTime(p.out.at, cardRules.punch_round_minutes)}`,
@@ -2201,7 +2387,7 @@ function TimecardsPage() {
                             />
                           )}
                           {hasLocations &&
-                            (canEditCard ? (
+                            (canEditCard && !dayLocked(r.date) ? (
                               <select
                                 className="max-w-[10rem] truncate rounded border border-border bg-background px-1 py-0.5 text-xs text-muted-foreground"
                                 value={p.in.location_id ?? ""}
@@ -2237,6 +2423,7 @@ function TimecardsPage() {
                             ))}
                           {hasLocations &&
                             canEditCard &&
+                            !dayLocked(r.date) &&
                             (grouped.splits.get(p.in.at)?.length ?? 0) > 1 && (
                               <span className="text-xs text-muted-foreground">
                                 {byLocationText(grouped.splits.get(p.in.at)!)}
@@ -2329,7 +2516,7 @@ function TimecardsPage() {
                             <CalendarOff className="h-3.5 w-3.5" />
                           </Button>
                         )}
-                        {canEditCard && (
+                        {canEditCard && !dayLocked(r.date) && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -2807,7 +2994,7 @@ function TimecardsPage() {
           </Dialog>
         )}
 
-        {canEditCard && editingDay && targetUserId && (
+        {canEditCard && editingDay && targetUserId && !dayLocked(editingDay) && (
           <TimecardDayEditor
             open
             onOpenChange={(next) => !next && setEditingDay(null)}

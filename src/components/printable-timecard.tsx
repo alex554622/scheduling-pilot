@@ -77,6 +77,14 @@ export interface PrintableTimecardProps {
   employeeName: string;
   position?: string | null;
   periodLabel: string;
+  /**
+   * The period's approval, ready to print: "Approved by Ana Ruiz on Nov 20,
+   * 2026, 3:04 PM", "Not approved", or which part is approved. Null leaves the
+   * line off (the approval could not be read).
+   */
+  approval?: string | null;
+  /** Whether the whole period is approved; prints the line in bold. */
+  approved?: boolean;
   rangeStart: Date;
   /** Exclusive — the day after the last day of the period. */
   rangeEnd: Date;
@@ -121,6 +129,8 @@ export function PrintableTimecard({
   employeeName,
   position,
   periodLabel,
+  approval = null,
+  approved = false,
   rangeStart,
   rangeEnd,
   days,
@@ -159,6 +169,9 @@ export function PrintableTimecard({
           <p>
             {fmtLongDate(rangeStart)} – {fmtLongDate(lastDay)}
           </p>
+          {approval && (
+            <p className={`mt-0.5 ${approved ? "font-bold text-black" : ""}`}>{approval}</p>
+          )}
         </div>
       </header>
 
