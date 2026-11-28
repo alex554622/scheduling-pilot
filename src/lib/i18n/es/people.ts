@@ -282,9 +282,6 @@ export const people: Record<string, string> = {
   "Flags anyone on the dashboard who has been working this long without a break. Taking one clears the flag; a manager can also dismiss it.":
     "Marca en el panel a quien lleve trabajando este tiempo sin descanso. Tomar uno quita la marca; un gerente también puede descartarla.",
   "Scheduling options": "Opciones de horario",
-  "Schedule screen": "Pantalla de horario",
-  "Which one appears in your menu. Employees always keep their own schedule view.":
-    "Cuál aparece en tu menú. Los empleados siempre conservan su propia vista de horario.",
   "What employees see": "Lo que ven los empleados",
   Reset: "Restablecer",
   "Save rules": "Guardar reglas",
@@ -315,11 +312,6 @@ export const people: Record<string, string> = {
   "Remind about lunch after (hours, 0 = off)":
     "Recordar la comida después de (horas, 0 = desactivado)",
   "Schedule builder": "Creador de horarios",
-  "Day, week and month grids, with a shift editor behind every cell.":
-    "Cuadrículas de día, semana y mes, con un editor de turnos detrás de cada celda.",
-  "Monthly schedule sheet": "Hoja mensual de horarios",
-  "The posted roster: teams down the page, days across, an X on each working day.":
-    "La lista publicada: equipos hacia abajo, días a lo ancho y una X en cada día de trabajo.",
   "Week starts on": "La semana empieza el",
   "Schedule advance notice (hours)": "Aviso previo del horario (horas)",
   "Allow shift trades": "Permitir intercambios de turno",

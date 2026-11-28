@@ -30,8 +30,6 @@ export type AppRules = {
   allow_shift_trades: boolean;
   allow_time_off_requests: boolean;
   schedule_advance_notice_hours: number;
-  /** Which schedule screen an admin gets in the menu: the builder, or the monthly sheet. */
-  schedule_menu: "builder" | "sheet";
   /**
    * Keep admins off the rosters — the dashboard, the schedule grid, timecards,
    * and who a shift can be traded with. On every screen and for every viewer,
@@ -159,7 +157,6 @@ export const RULE_GROUPS: { id: string; label: string; keys: (keyof AppRules)[] 
     id: "scheduling",
     label: "Scheduling options",
     keys: [
-      "schedule_menu",
       "week_start_day",
       "schedule_advance_notice_hours",
       "allow_shift_trades",
@@ -191,7 +188,6 @@ export const DEFAULT_APP_RULES: AppRules = {
   allow_shift_trades: true,
   allow_time_off_requests: true,
   schedule_advance_notice_hours: 24,
-  schedule_menu: "builder",
   hide_admins_from_staff: true,
   // On: everyone sees who is working in their own department (see
   // company_presence() in 20261207120000_company_schedule_for_everyone.sql).

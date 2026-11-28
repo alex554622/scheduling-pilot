@@ -246,7 +246,6 @@ export const shell: Record<string, string> = {
   "Companies": "Empresas",
   "Accounts": "Cuentas",
   "Schedule": "Horario",
-  "Schedule sheet": "Hoja de horario",
   "Employees": "Empleados",
   "Organization": "Organización",
   "Availability": "Disponibilidad",

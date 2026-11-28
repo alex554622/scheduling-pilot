@@ -7,7 +7,7 @@
  * a different person, and land correctly every time.
  *
  * It lives in localStorage rather than React state so it survives moving
- * between the schedule builder and the monthly sheet, and a custom event keeps
+ * between schedule screens, and a custom event keeps
  * both screens showing the same clipboard in the same tab.
  */
 import { translate } from "@/lib/i18n";

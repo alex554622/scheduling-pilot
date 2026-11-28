@@ -32,7 +32,6 @@ import {
   Lock,
   Gift,
   Tablet,
-  ClipboardList,
   MessageSquare,
   Ghost,
 } from "lucide-react";
@@ -90,13 +89,6 @@ const NAV: NavItem[] = [
     label: "Schedule",
     icon: Calendar,
     roles: ["company_admin", "supervisor", "employee"],
-    needs: "schedule_design",
-  },
-  {
-    to: "/schedule-sheet",
-    label: "Schedule sheet",
-    icon: ClipboardList,
-    roles: ["company_admin"],
     needs: "schedule_design",
   },
   { to: "/employees", label: "Employees", icon: Users, roles: ["company_admin"] },
@@ -597,13 +589,6 @@ function AuthLayout() {
             return false;
           if (n.to === "/time-off" && !rules.allow_time_off_requests && primaryRole === "employee")
             return false;
-          // One schedule screen in the menu, not two: an admin picks the
-          // builder or the monthly sheet in App rules. Employees are not part
-          // of that choice — they keep the schedule they can actually read.
-          if (primaryRole !== "employee") {
-            if (n.to === "/schedule" && rules.schedule_menu === "sheet") return false;
-            if (n.to === "/schedule-sheet" && rules.schedule_menu !== "sheet") return false;
-          }
           return true;
         })
     : [];

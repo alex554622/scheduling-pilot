@@ -34,7 +34,6 @@ import { Route as AuthenticatedTimecardsRouteImport } from './routes/_authentica
 import { Route as AuthenticatedTimeOffRouteImport } from './routes/_authenticated/time-off'
 import { Route as AuthenticatedSharedClockInRouteImport } from './routes/_authenticated/shared-clock-in'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
-import { Route as AuthenticatedScheduleSheetRouteImport } from './routes/_authenticated/schedule-sheet'
 import { Route as AuthenticatedScheduleRouteImport } from './routes/_authenticated/schedule'
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
 import { Route as AuthenticatedPunchCorrectionsRouteImport } from './routes/_authenticated/punch-corrections'
@@ -176,12 +175,6 @@ const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
-const AuthenticatedScheduleSheetRoute =
-  AuthenticatedScheduleSheetRouteImport.update({
-    id: '/schedule-sheet',
-    path: '/schedule-sheet',
-    getParentRoute: () => AuthenticatedRoute,
-  } as any)
 const AuthenticatedScheduleRoute = AuthenticatedScheduleRouteImport.update({
   id: '/schedule',
   path: '/schedule',
@@ -291,7 +284,6 @@ export interface FileRoutesByFullPath {
   '/punch-corrections': typeof AuthenticatedPunchCorrectionsRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/schedule': typeof AuthenticatedScheduleRoute
-  '/schedule-sheet': typeof AuthenticatedScheduleSheetRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shared-clock-in': typeof AuthenticatedSharedClockInRoute
   '/time-off': typeof AuthenticatedTimeOffRoute
@@ -333,7 +325,6 @@ export interface FileRoutesByTo {
   '/punch-corrections': typeof AuthenticatedPunchCorrectionsRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/schedule': typeof AuthenticatedScheduleRoute
-  '/schedule-sheet': typeof AuthenticatedScheduleSheetRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shared-clock-in': typeof AuthenticatedSharedClockInRoute
   '/time-off': typeof AuthenticatedTimeOffRoute
@@ -377,7 +368,6 @@ export interface FileRoutesById {
   '/_authenticated/punch-corrections': typeof AuthenticatedPunchCorrectionsRoute
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
   '/_authenticated/schedule': typeof AuthenticatedScheduleRoute
-  '/_authenticated/schedule-sheet': typeof AuthenticatedScheduleSheetRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/shared-clock-in': typeof AuthenticatedSharedClockInRoute
   '/_authenticated/time-off': typeof AuthenticatedTimeOffRoute
@@ -421,7 +411,6 @@ export interface FileRouteTypes {
     | '/punch-corrections'
     | '/reports'
     | '/schedule'
-    | '/schedule-sheet'
     | '/settings'
     | '/shared-clock-in'
     | '/time-off'
@@ -463,7 +452,6 @@ export interface FileRouteTypes {
     | '/punch-corrections'
     | '/reports'
     | '/schedule'
-    | '/schedule-sheet'
     | '/settings'
     | '/shared-clock-in'
     | '/time-off'
@@ -506,7 +494,6 @@ export interface FileRouteTypes {
     | '/_authenticated/punch-corrections'
     | '/_authenticated/reports'
     | '/_authenticated/schedule'
-    | '/_authenticated/schedule-sheet'
     | '/_authenticated/settings'
     | '/_authenticated/shared-clock-in'
     | '/_authenticated/time-off'
@@ -717,13 +704,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
-    '/_authenticated/schedule-sheet': {
-      id: '/_authenticated/schedule-sheet'
-      path: '/schedule-sheet'
-      fullPath: '/schedule-sheet'
-      preLoaderRoute: typeof AuthenticatedScheduleSheetRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
     '/_authenticated/schedule': {
       id: '/_authenticated/schedule'
       path: '/schedule'
@@ -862,7 +842,6 @@ interface AuthenticatedRouteChildren {
   AuthenticatedPunchCorrectionsRoute: typeof AuthenticatedPunchCorrectionsRoute
   AuthenticatedReportsRoute: typeof AuthenticatedReportsRoute
   AuthenticatedScheduleRoute: typeof AuthenticatedScheduleRoute
-  AuthenticatedScheduleSheetRoute: typeof AuthenticatedScheduleSheetRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedSharedClockInRoute: typeof AuthenticatedSharedClockInRoute
   AuthenticatedTimeOffRoute: typeof AuthenticatedTimeOffRoute
@@ -888,7 +867,6 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedPunchCorrectionsRoute: AuthenticatedPunchCorrectionsRoute,
   AuthenticatedReportsRoute: AuthenticatedReportsRoute,
   AuthenticatedScheduleRoute: AuthenticatedScheduleRoute,
-  AuthenticatedScheduleSheetRoute: AuthenticatedScheduleSheetRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedSharedClockInRoute: AuthenticatedSharedClockInRoute,
   AuthenticatedTimeOffRoute: AuthenticatedTimeOffRoute,

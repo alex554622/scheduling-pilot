@@ -130,11 +130,6 @@ export const timecards: Record<string, string> = {
   Unknown: "Desconocido",
   "Open shift": "Turno abierto",
   Schedule: "Horario",
-  "Only a company admin can edit the schedule sheet.":
-    "Solo un administrador de la empresa puede editar la hoja de horario.",
-  "Monthly schedule sheet": "Hoja de horario mensual",
-  "The posted roster, laid out a month at a time. Click any square to put someone on or take them off that day — it changes the real shift, not just this page.":
-    "El rol publicado, organizado por mes. Haz clic en cualquier casilla para poner a alguien en ese día o quitarlo; cambia el turno real, no solo esta página.",
   "Pick days to erase": "Elige los días a borrar",
   Select: "Seleccionar",
   Heading: "Encabezado",
