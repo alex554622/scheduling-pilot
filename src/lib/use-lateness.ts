@@ -52,7 +52,9 @@ export function useScheduleMarks(
 ): ScheduleMarks {
   // The person's team can turn the rule on or off and set its own grace.
   const rules = useMemberRules().rulesFor(userId);
-  const on = rules.schedule_lateness;
+  const marks = rules.schedule_lateness;
+  // Schedule-based overtime reads the same shifts, without marking anyone late.
+  const on = marks || rules.schedule_overtime;
 
   // The span the clock-ins cover, widened so a shift a clock-in matches is
   // always in the fetch: one starting up to MATCH_EARLY_MS after the last
@@ -100,9 +102,9 @@ export function useScheduleMarks(
       user_id: userId,
     }));
     return {
-      late: latenessByPunch(mine, shiftsQ.data, rules.late_grace_minutes),
-      unscheduled: unscheduledClockIns(mine, shiftsQ.data),
+      late: marks ? latenessByPunch(mine, shiftsQ.data, rules.late_grace_minutes) : NONE.late,
+      unscheduled: marks ? unscheduledClockIns(mine, shiftsQ.data) : NONE.unscheduled,
       shifts: shiftsQ.data,
     };
-  }, [on, shiftsQ.data, punches, userId, rules.late_grace_minutes]);
+  }, [on, marks, shiftsQ.data, punches, userId, rules.late_grace_minutes]);
 }

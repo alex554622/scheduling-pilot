@@ -50,7 +50,14 @@ import {
 } from "@/components/ui/dialog";
 import { PrintableTimecard, type PrintableTimecardProps } from "@/components/printable-timecard";
 import { TimecardDayEditor, type EditablePunch } from "@/components/timecard-day-editor";
-import { splitPeriod, overtimeNote } from "@/lib/overtime";
+import { splitDay, splitPeriod, overtimeNote } from "@/lib/overtime";
+import type { EffectiveRules } from "@/lib/team-rules";
+import {
+  scheduleOvertimeMs,
+  scheduleOvertimeNote,
+  splitBySchedule,
+} from "@/lib/schedule-overtime";
+import type { ScheduledShift } from "@/lib/lateness";
 import { useMealAdjustments, type MealAdjustment } from "@/lib/use-meal-adjustments";
 import {
   CorrectMealDialog,
@@ -783,6 +790,26 @@ function TimecardsPage() {
     },
   });
 
+  // Published shifts for everyone, only when someone on the roster has a
+  // position that counts overtime by the schedule. Widened a day each side so
+  // a clock-in near the edge of the period still finds its shift.
+  const anyScheduleOT = viewingAll && roster.some((m) => rulesFor(m.id).schedule_overtime);
+  const allShiftsQ = useQuery<ScheduledShift[]>({
+    queryKey: ["timecards-all", "shifts", rangeStart.toISOString(), rangeEnd.toISOString()],
+    enabled: anyScheduleOT,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("shifts")
+        .select("id, employee_id, starts_at, ends_at, published")
+        .eq("published", true)
+        .lt("starts_at", addDays(rangeEnd, 1).toISOString())
+        .gt("ends_at", addDays(rangeStart, -1).toISOString());
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
   // Meal-break reports and corrections for every shift on screen, by clock-in.
   const mealPunchIds = useMemo(
     () =>
@@ -829,7 +856,24 @@ function TimecardsPage() {
           overBreakMs: 0,
           byLocation: [],
         };
-        const split = splitPeriod(tot.dayTotals, own, period === "week");
+        let split = splitPeriod(tot.dayTotals, own, period === "week");
+        if (own.schedule_overtime) {
+          // Same reading as the person's own card: every finished shift in the
+          // period judged against their published schedule at once.
+          const spans = tot.days.flatMap((d) => d.spans).filter((sp) => sp.outAt);
+          const ot = scheduleOvertimeMs(
+            spans.map((sp) => ({
+              inMs: new Date(sp.inAt).getTime(),
+              outMs: new Date(sp.outAt!).getTime(),
+              workedMs: sp.workedMs,
+            })),
+            allShiftsQ.data ?? [],
+            m.id,
+            own.schedule_ot_threshold_minutes,
+          );
+          const otMs = ot.reduce((n, x) => n + x, 0);
+          split = splitBySchedule([tot.workedMs], [otMs]);
+        }
         return {
           id: m.id,
           name: m.full_name || t("Unnamed"),
@@ -842,7 +886,18 @@ function TimecardsPage() {
         };
       })
       .sort((a, b) => b.workedMs - a.workedMs || a.name.localeCompare(b.name));
-  }, [viewingAll, allQ.data, allMovesQ.data, roster, rulesFor, period, t, rulesOf, mealOverride]);
+  }, [
+    viewingAll,
+    allQ.data,
+    allMovesQ.data,
+    allShiftsQ.data,
+    roster,
+    rulesFor,
+    period,
+    t,
+    rulesOf,
+    mealOverride,
+  ]);
 
   /** Everyone's paid time per location, for the foot of the roster-wide table. */
   const everyoneByLocation = useMemo(() => {
@@ -942,6 +997,8 @@ function TimecardsPage() {
       autoMealMs: number;
       /** What the position's rule alone would take off, before any correction. */
       ruleMealMs: number;
+      /** Schedule-based overtime in this shift; 0 unless the position counts it that way. */
+      overtimeMs: number;
     };
     const rows: {
       date: Date;
@@ -954,6 +1011,8 @@ function TimecardsPage() {
       incompleteBreaks: number;
       overBreakMs: number;
       diffMs: number;
+      /** Schedule-based overtime for the day; see `@/lib/schedule-overtime`. */
+      overtimeMs: number;
     }[] = [];
     let weekTotal = 0;
     let periodDiff = 0;
@@ -995,6 +1054,7 @@ function TimecardsPage() {
         diffMs,
         autoMealMs: auto,
         ruleMealMs: ruleMeal,
+        overtimeMs: 0,
       });
       for (const p of counted) {
         if (p.kind === "in") {
@@ -1089,12 +1149,32 @@ function TimecardsPage() {
         paidBreakMs: dayPaidMs,
         autoMealMs: dayMeal,
         diffMs: dayDiff,
+        overtimeMs: 0,
       });
       weekTotal += totalMs;
       periodDiff += dayDiff;
       // The period's unpaid time includes the automatic meal breaks.
       weekUnpaid += dayUnpaidMs + dayMeal;
       weekPaid += dayPaidMs;
+    }
+    // Schedule-based overtime, over the whole period at once so every clock-in
+    // of a shift is judged together. Finished shifts only.
+    if (cardRules.schedule_overtime && targetUserId) {
+      const done = rows.flatMap((r) => r.pairs.filter((p) => p.out).map((p) => ({ r, p })));
+      const ot = scheduleOvertimeMs(
+        done.map(({ p }) => {
+          const inMs = new Date(p.in.at).getTime();
+          const outMs = new Date(p.out!.at).getTime();
+          return { inMs, outMs, workedMs: outMs - inMs - p.unpaidBreakMs - p.autoMealMs };
+        }),
+        scheduledShifts,
+        targetUserId,
+        cardRules.schedule_ot_threshold_minutes,
+      );
+      done.forEach(({ r, p }, i) => {
+        p.overtimeMs = ot[i];
+        r.overtimeMs += ot[i];
+      });
     }
     // Paid time per location, by the same rules as the roster-wide view: each
     // shift split at the moves made during it. `splits` is each shift's own
@@ -1143,7 +1223,33 @@ function TimecardsPage() {
     diffRule,
     cardMeal,
     mealOverride,
+    cardRules.schedule_overtime,
+    cardRules.schedule_ot_threshold_minutes,
+    scheduledShifts,
   ]);
+
+  /**
+   * The period's regular / overtime / double-time split for this card: by the
+   * schedule when the position counts overtime that way, otherwise by the
+   * daily and weekly hour rules. Never both.
+   */
+  const periodSplit = useMemo(
+    () =>
+      cardRules.schedule_overtime
+        ? splitBySchedule(
+            grouped.rows.map((r) => r.totalMs),
+            grouped.rows.map((r) => r.overtimeMs),
+          )
+        : splitPeriod(
+            grouped.rows.map((r) => r.totalMs),
+            cardRules,
+            period === "week",
+          ),
+    [grouped.rows, cardRules, period],
+  );
+  const cardOvertimeNote = cardRules.schedule_overtime
+    ? scheduleOvertimeNote(cardRules.schedule_ot_threshold_minutes)
+    : overtimeNote(cardRules, period === "week");
 
   // The day asked for from the dashboard, opened once that card has loaded —
   // before then the editor would show the day as having no punches.
@@ -1260,11 +1366,7 @@ function TimecardsPage() {
     };
     const rows = grouped.rows.flatMap((r, dayIndex) => [...dayRows(r), ...weekRow(dayIndex)]);
 
-    const { regularMs, overtimeMs, doubleTimeMs } = splitPeriod(
-      grouped.rows.map((r) => r.totalMs),
-      cardRules,
-      period === "week",
-    );
+    const { regularMs, overtimeMs, doubleTimeMs } = periodSplit;
     const lastDay = addDays(rangeEnd, -1);
 
     return {
@@ -1319,7 +1421,7 @@ function TimecardsPage() {
             decimal: dec(l.workedMs),
           }))
         : [],
-      overtimeNote: overtimeNote(cardRules, period === "week"),
+      overtimeNote: cardOvertimeNote,
       absences: absenceSummary.map((a) => ({ label: a.label, days: daysText(a.days) })),
       roundNote: `${cardRules.punch_round_minutes > 0 ? t("Punch times and hours rounded to the nearest {n} minutes.", { n: cardRules.punch_round_minutes }) : t("Punch times shown as recorded.")} ${t("Unpaid break time is deducted from hours worked; paid break time is not.")}`,
       filename: `${detailed ? "detailed-timecard" : "timecard"}-${employeeName.replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "")}-${rangeStart.toISOString().slice(0, 10)}.pdf`,
@@ -1406,11 +1508,7 @@ function TimecardsPage() {
       unpaidBreakMs: grouped.weekUnpaid,
       paidBreakMs: grouped.weekPaid,
     },
-    split: splitPeriod(
-      grouped.rows.map((r) => r.totalMs),
-      cardRules,
-      period === "week",
-    ),
+    split: periodSplit,
     differential:
       diffRule && grouped.periodDiff > 0
         ? { label: diffRule.diff_label, ms: grouped.periodDiff }
@@ -1418,7 +1516,7 @@ function TimecardsPage() {
     byLocation: hasLocations
       ? grouped.byLocation.map((l) => ({ name: locationName(l.locationId), ms: l.workedMs }))
       : [],
-    overtimeNote: overtimeNote(cardRules, period === "week"),
+    overtimeNote: cardOvertimeNote,
     roundMinutes: cardRules.punch_round_minutes,
     formatTime: (iso) => fmtTime(iso, cardRules.punch_round_minutes),
     formatHours: fmtHours,
@@ -2158,7 +2256,15 @@ function TimecardsPage() {
                       )}
                       {r.pairs.map((p, i) => (
                         <div key={i} className="flex items-center gap-2">
-                          <span className="rounded bg-emerald-100 dark:bg-emerald-500/15 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                          {/* The detailed card shows a late clock-in in red: the
+                              actual time stays as recorded, only its color says late. */}
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-xs font-medium ${
+                              detailed && lateness.get(p.in.id)?.late
+                                ? "bg-red-100 text-red-700 ring-1 ring-red-300 dark:bg-red-500/15 dark:text-red-300 dark:ring-red-500/40"
+                                : "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                            }`}
+                          >
                             {t("IN")} {fmtTime(p.in.at, cardRules.punch_round_minutes)}
                           </span>
                           {p.out ? (
@@ -2258,7 +2364,13 @@ function TimecardsPage() {
                       ))}
                     </div>
                     <div className="text-right font-medium text-foreground">
+                      {detailed && r.totalMs > 0 && (
+                        <div className="text-[10px] font-normal uppercase tracking-wide text-muted-foreground">
+                          {t("Payable")}
+                        </div>
+                      )}
                       {fmtHours(r.totalMs)}
+                      {detailed && r.totalMs > 0 && <DaySplit row={r} rules={cardRules} />}
                       {(r.unpaidBreakMs > 0 || r.paidBreakMs > 0) && (
                         <div className="text-[10px] font-normal text-muted-foreground">
                           {r.unpaidBreakMs > 0 && (
@@ -2355,11 +2467,7 @@ function TimecardsPage() {
                 </Fragment>
               ))}
               {(() => {
-                const split = splitPeriod(
-                  grouped.rows.map((r) => r.totalMs),
-                  cardRules,
-                  period === "week",
-                );
+                const split = periodSplit;
                 const isOT = split.overtimeMs > 0 || split.doubleTimeMs > 0;
                 return (
                   <div className="grid grid-cols-[1fr_2fr_1fr] bg-muted/30 px-4 py-3 text-sm">
@@ -2914,6 +3022,40 @@ function MealChip({
         </button>
       )}
     </span>
+  );
+}
+
+/**
+ * A day's payable hours split into regular and overtime, under the total on
+ * the detailed card. By the schedule when the position counts overtime that
+ * way; otherwise by the daily hour rules (the weekly rule only shows in the
+ * period total, since it can't be pinned to one day).
+ */
+function DaySplit({
+  row,
+  rules,
+}: {
+  row: { totalMs: number; overtimeMs: number };
+  rules: EffectiveRules;
+}) {
+  const t = useT("timecards");
+  const s = rules.schedule_overtime
+    ? { regularMs: row.totalMs - row.overtimeMs, overtimeMs: row.overtimeMs, doubleTimeMs: 0 }
+    : splitDay(row.totalMs, rules);
+  return (
+    <div className="mt-0.5 space-y-px text-[10px] font-normal">
+      <div className="text-muted-foreground">
+        {t("Regular")} {fmtHours(s.regularMs)}
+      </div>
+      {s.overtimeMs > 0 && (
+        <div className="font-medium text-amber-700 dark:text-amber-300">
+          {t("OT")} {fmtHours(s.overtimeMs)}
+        </div>
+      )}
+      {s.doubleTimeMs > 0 && (
+        <div className="font-medium text-destructive">2× {fmtHours(s.doubleTimeMs)}</div>
+      )}
+    </div>
   );
 }
 

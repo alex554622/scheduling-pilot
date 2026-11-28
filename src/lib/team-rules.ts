@@ -43,6 +43,13 @@ export type PositionRules = Partial<{
   auto_meal_minutes: number;
   /** Only shifts at least this many hours long get the automatic meal break. */
   auto_meal_after_hours: number;
+  /**
+   * Overtime is time worked outside the published schedule, instead of the
+   * hours-a-day and hours-a-week rules. See `@/lib/schedule-overtime`.
+   */
+  schedule_overtime: boolean;
+  /** Time outside the schedule shorter than this stays regular. */
+  schedule_ot_threshold_minutes: number;
 }>;
 
 export type PositionRuleKey = keyof PositionRules;
@@ -55,13 +62,18 @@ export type TeamRuleKey = PositionRuleKey;
 export type EffectiveRules = AppRules & {
   auto_meal_minutes: number;
   auto_meal_after_hours: number;
+  schedule_overtime: boolean;
+  schedule_ot_threshold_minutes: number;
 };
 
 /** The automatic meal break is a position rule only: the company default is off. */
 export const DEFAULT_AUTO_MEAL = { auto_meal_minutes: 0, auto_meal_after_hours: 6 };
 
+/** Schedule-based overtime is a position rule only: off unless a position turns it on. */
+export const DEFAULT_SCHEDULE_OT = { schedule_overtime: false, schedule_ot_threshold_minutes: 30 };
+
 export function mergeRules(company: AppRules, position?: PositionRules | null): EffectiveRules {
-  const merged: Record<string, unknown> = { ...DEFAULT_AUTO_MEAL, ...company };
+  const merged: Record<string, unknown> = { ...DEFAULT_AUTO_MEAL, ...DEFAULT_SCHEDULE_OT, ...company };
   for (const [k, v] of Object.entries(position ?? {})) {
     if (v === null || v === undefined) continue;
     // "No limit" for this position reads as the company's null.

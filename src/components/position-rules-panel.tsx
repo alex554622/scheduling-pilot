@@ -505,24 +505,64 @@ export function PositionRulesPanel() {
           </div>
           <div className="rounded-lg border border-border bg-muted/30 p-3">
             <p className="text-sm font-medium text-foreground">{t("Overtime")}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {t(
-                "Leave a field empty to use the company's number. 0 turns that rule off for this position.",
-              )}
-            </p>
-            <div className="mt-3 grid gap-4 sm:grid-cols-3">
-              {OVERTIME_RULES.map((r) => (
-                <div key={r.key} className="space-y-1.5">
-                  <Label>{t(r.label)}</Label>
-                  {numberInput(
-                    r.key,
-                    r.max,
-                    t("Company: {n}", { n: companyValue(r.key) as number }),
-                    t(r.label),
-                  )}
-                </div>
-              ))}
+            <div className="mt-2 space-y-1.5">
+              <Label htmlFor="position-ot-mode">{t("How overtime is counted")}</Label>
+              <select
+                id="position-ot-mode"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={draft.schedule_overtime ? "schedule" : "hours"}
+                onChange={(e) => {
+                  if (e.target.value === "schedule") {
+                    set("schedule_overtime", true);
+                    if (draft.schedule_ot_threshold_minutes === undefined)
+                      set("schedule_ot_threshold_minutes", 30);
+                  } else {
+                    set("schedule_overtime", undefined);
+                    set("schedule_ot_threshold_minutes", undefined);
+                  }
+                }}
+              >
+                <option value="hours">{t("By hours worked (a day, a week)")}</option>
+                <option value="schedule">{t("Outside the published schedule")}</option>
+              </select>
             </div>
+            {draft.schedule_overtime ? (
+              <div className="mt-3 space-y-1.5">
+                <Label>{t("Minimum time outside the schedule (minutes)")}</Label>
+                {numberInput(
+                  "schedule_ot_threshold_minutes",
+                  240,
+                  "30",
+                  t("Minimum time outside the schedule (minutes)"),
+                )}
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Time worked before the shift or after it counts as overtime once it reaches this many minutes; less than that stays regular time. Before and after are counted separately. Only days with a published shift have overtime, and the hours-a-day and hours-a-week rules don't apply to this position. Clock times are never changed.",
+                  )}
+                </p>
+              </div>
+            ) : (
+              <>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  {t(
+                    "Leave a field empty to use the company's number. 0 turns that rule off for this position.",
+                  )}
+                </p>
+                <div className="mt-3 grid gap-4 sm:grid-cols-3">
+                  {OVERTIME_RULES.map((r) => (
+                    <div key={r.key} className="space-y-1.5">
+                      <Label>{t(r.label)}</Label>
+                      {numberInput(
+                        r.key,
+                        r.max,
+                        t("Company: {n}", { n: companyValue(r.key) as number }),
+                        t(r.label),
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
           {TIMESHEET_BOOLS.map(boolRow)}
           {effective.schedule_lateness && (
@@ -595,8 +635,11 @@ export function PositionRulesPanel() {
 
       <p className="text-xs text-muted-foreground">
         {t(
-          "In effect for this position: breaks {breaks}; overtime after {daily}h a day and {weekly}h a week; automatic meal break {meal}.",
+          effective.schedule_overtime
+            ? "In effect for this position: breaks {breaks}; overtime for time outside the published schedule of {ot} min or more; automatic meal break {meal}."
+            : "In effect for this position: breaks {breaks}; overtime after {daily}h a day and {weekly}h a week; automatic meal break {meal}.",
           {
+            ot: effective.schedule_ot_threshold_minutes,
             breaks:
               [
                 effective.allow_break_10 && "10",
