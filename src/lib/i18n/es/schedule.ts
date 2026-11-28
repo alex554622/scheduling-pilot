@@ -311,6 +311,14 @@ export const schedule: Record<string, string> = {
   "Two breaks overlap.": "Dos descansos se traslapan.",
   "A punch can't be in the future. Check the date and time.":
     "Un registro no puede estar en el futuro. Revisa la fecha y la hora.",
+  "Clock-in": "Entrada",
+  "Clock-out": "Salida",
+  "Break{n} start": "Inicio del descanso{n}",
+  "Break{n} end": "Fin del descanso{n}",
+  "{punch} at {time} hasn't happened yet (it's {now} now). If the shift is still going, clear the clock-out.":
+    "{punch} a las {time} todavía no ha ocurrido (ahora son las {now}). Si el turno sigue, borra la salida.",
+  "{punch} at {time} hasn't happened yet (it's {now} now). Check the date and time.":
+    "{punch} a las {time} todavía no ha ocurrido (ahora son las {now}). Revisa la fecha y la hora.",
   "Only the last shift of the day can be left without a clock-out.": "Solo el último turno del día puede quedar sin salida.",
   "Starts before the shift above it has ended.": "Empieza antes de que termine el turno anterior.",
   // Organization structure in Edit member and Settings

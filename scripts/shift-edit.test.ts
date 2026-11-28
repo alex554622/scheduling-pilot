@@ -128,11 +128,31 @@ eq("a closed shift needs its break ended", validateDay(noEnd, DAY).get("a"), [
 // A future punch would make every clock read the person as clocked out.
 const tomorrow = new Date();
 tomorrow.setDate(tomorrow.getDate() + 1);
+const future = validateDay([{ key: "a", inTime: "09:00", outTime: "17:00", breaks: [] }], tomorrow).get("a");
 eq(
-  "a punch in the future",
-  validateDay([{ key: "a", inTime: "09:00", outTime: "17:00", breaks: [] }], tomorrow).get("a"),
-  ["A punch can't be in the future. Check the date and time."],
+  "a punch in the future names the clock-in",
+  future?.length === 1 && future[0].startsWith("Clock-in at ") && future[0].endsWith("Check the date and time."),
+  true,
 );
+// Today, clocked in an hour ago, clock-out typed an hour ahead: a shift still going.
+const now = new Date();
+if (now.getHours() >= 1 && now.getHours() <= 22) {
+  const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const ahead = validateDay(
+    [{ key: "a", inTime: hhmm(new Date(now.getTime() - HOUR)), outTime: hhmm(new Date(now.getTime() + HOUR)), breaks: [] }],
+    now,
+  ).get("a");
+  eq(
+    "a clock-out still ahead says to clear it",
+    ahead?.length === 1 && ahead[0].startsWith("Clock-out at ") && ahead[0].endsWith("clear the clock-out."),
+    true,
+  );
+  eq(
+    "an open shift that started an hour ago is fine",
+    validateDay([{ key: "a", inTime: hhmm(new Date(now.getTime() - HOUR)), outTime: "", breaks: [] }], now).get("a"),
+    undefined,
+  );
+}
 
 console.log(failures === 0 ? "\nAll shift-edit checks passed.\n" : `\n${failures} check(s) failed.\n`);
 process.exit(failures === 0 ? 0 : 1);

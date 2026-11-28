@@ -9,7 +9,7 @@
  * Kept free of React and Supabase so the test script can run it under bun.
  */
 import { readBreak } from "./timecard-totals";
-import { translate } from "@/lib/i18n";
+import { localeTag, translate } from "@/lib/i18n";
 
 export type PunchKind = "in" | "out" | "break_start" | "break_end";
 
@@ -137,6 +137,40 @@ export function resolveShift(s: DraftShift, day: Date): ResolvedShift {
   };
 }
 
+/** Wall-clock time, with the date too when it isn't today. */
+function when(d: Date, now: Date): string {
+  const tag = localeTag();
+  const time = d.toLocaleTimeString(tag, { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  return `${d.toLocaleDateString(tag, { weekday: "short", month: "short", day: "numeric" })} ${time}`;
+}
+
+/**
+ * The first punch in the shift that hasn't happened yet, as a message naming
+ * it and the time now. "In the future" alone reads as a wrong date, when it's
+ * usually a clock-out typed before the shift has ended.
+ */
+function firstFuture(r: ResolvedShift): string | null {
+  const now = new Date();
+  const soon = now.getTime() + 5 * 60_000;
+  const n = (i: number) => (r.breaks.length > 1 ? ` ${i + 1}` : "");
+  const punches: [Date | null, string][] = [
+    [r.inAt, translate("Clock-in")],
+    ...r.breaks.flatMap(({ startAt, endAt }, i): [Date | null, string][] => [
+      [startAt, translate("Break{n} start", { n: n(i) })],
+      [endAt, translate("Break{n} end", { n: n(i) })],
+    ]),
+    [r.outAt, translate("Clock-out")],
+  ];
+  const hit = punches.find(([t]) => t && t.getTime() > soon);
+  if (!hit) return null;
+  const vars = { punch: hit[1], time: when(hit[0]!, now), now: when(now, now) };
+  // Only the clock-out is ahead: the shift is probably still going.
+  return hit[0] === r.outAt
+    ? translate("{punch} at {time} hasn't happened yet (it's {now} now). If the shift is still going, clear the clock-out.", vars)
+    : translate("{punch} at {time} hasn't happened yet (it's {now} now). Check the date and time.", vars);
+}
+
 /** Anything in the day that can't be saved, keyed by shift. Empty when it's all fine. */
 export function validateDay(shifts: DraftShift[], day: Date): Map<string, string[]> {
   const problems = new Map<string, string[]>();
@@ -151,11 +185,8 @@ export function validateDay(shifts: DraftShift[], day: Date): Map<string, string
     if (!r.inAt) add(k, translate("Enter a clock-in time."));
     // A future punch would read as the person's latest one, so every clock
     // would show them as out until that date. The database refuses it too.
-    const soon = Date.now() + 5 * 60_000;
-    const times = [r.inAt, r.outAt, ...r.breaks.flatMap((b) => [b.startAt, b.endAt])];
-    if (times.some((t) => t && t.getTime() > soon)) {
-      add(k, translate("A punch can't be in the future. Check the date and time."));
-    }
+    const future = firstFuture(r);
+    if (future) add(k, future);
     if (r.inAt && r.outAt && r.outAt.getTime() === r.inAt.getTime()) {
       add(k, translate("Clock-out can't be the same as clock-in."));
     }
