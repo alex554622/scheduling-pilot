@@ -23,8 +23,6 @@ export interface PrintablePair {
   diff?: string | null;
   /** "Auto meal break 0h 30m" or a correction of it; otherwise null. */
   meal?: string | null;
-  /** Where it was worked; null when the company keeps no locations. */
-  location?: string | null;
 }
 
 export interface PrintableDay {
@@ -257,7 +255,8 @@ export function PrintableTimecard({
                     {[
                       i === 0 ? (day.absence ?? null) : null,
                       ...(i === 0 ? (day.comments ?? []) : []),
-                      pair.location ?? null,
+                      // Where each shift was worked is left to the per-location
+                      // totals at the foot of the card.
                       pair.late ?? null,
                       pair.diff ?? null,
                       pair.meal ?? null,

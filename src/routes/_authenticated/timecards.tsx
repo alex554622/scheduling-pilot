@@ -1374,7 +1374,7 @@ function TimecardsPage() {
           i === 0 && off ? absenceLabel(off) : null,
           mealNote(p),
           ...(i === 0 ? (commentsByDay.get(toDayString(r.date)) ?? []).map(quoted) : []),
-          hasLocations ? shiftPlaces(grouped.splits.get(p.in.at), p.in.location_id) : null,
+          // Location is not repeated per shift: the card's foot totals it.
           lateText(p.in.id),
           diffRule && p.diffMs > 0 ? `${diffRule.diff_label} ${fmtHours(p.diffMs)}` : null,
           !p.out ? t("Still clocked in") : null,
@@ -1528,7 +1528,6 @@ function TimecardsPage() {
         late: lateText(p.in.id),
         diff: diffRule && p.diffMs > 0 ? `${diffRule.diff_label} ${fmtHours(p.diffMs)}` : null,
         meal: mealNote(p),
-        location: hasLocations ? shiftPlaces(grouped.splits.get(p.in.at), p.in.location_id) : null,
       })),
     })),
     totals: {
