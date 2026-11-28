@@ -86,6 +86,11 @@ export const shell: Record<string, string> = {
   "This device will only be told while the app is open — it couldn't be registered for delivery. Switching this off and on again usually fixes it.": "Este dispositivo solo recibirá avisos mientras la app esté abierta — no se pudo registrar para recibirlos. Apagar y volver a encender esto suele solucionarlo.",
   "Show notifications on this device": "Mostrar notificaciones en este dispositivo",
   "Language": "Idioma",
+  "Time format": "Formato de hora",
+  "How times show on every screen. Saved on this device.":
+    "Cómo se muestran las horas en todas las pantallas. Se guarda en este dispositivo.",
+  "Normal time": "Hora normal",
+  "Military time": "Hora militar",
   "Saved on this device, so your phone and your computer can each have their own.": "Se guarda en este dispositivo, así tu teléfono y tu computadora pueden tener cada uno el suyo.",
   "Appearance": "Apariencia",
   "Schedule layout": "Diseño del horario",

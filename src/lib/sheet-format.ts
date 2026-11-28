@@ -1,4 +1,5 @@
 import { translate } from "@/lib/i18n";
+import { uses24h } from "@/lib/time-format";
 
 /**
  * How the posted sheet writes things — shared by the on-screen weekly grid and
@@ -13,10 +14,14 @@ export function shortName(full: string): string {
   return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
 }
 
-/** "2:30pm" — the sheet's time style, compact enough for seven columns. */
+/**
+ * "2:30pm" — the sheet's time style, compact enough for seven columns.
+ * "14:30" when 24-hour time is on (see `@/lib/time-format`).
+ */
 export function sheetTime(d: Date): string {
   const h = d.getHours();
   const m = d.getMinutes();
+  if (uses24h()) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
   const suffix = h < 12 ? "am" : "pm";
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${String(m).padStart(2, "0")}${suffix}`;

@@ -24,6 +24,7 @@ import {
   Sun,
   MonitorSmartphone,
   Languages,
+  Clock,
 } from "lucide-react";
 import { isNativeApp } from "@/lib/native/platform";
 import {
@@ -39,6 +40,7 @@ import { MyFaceCard } from "@/components/my-face-card";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { useThemePref, type ThemePref } from "@/lib/theme";
 import { LANGUAGES, useLang, useT } from "@/lib/i18n";
+import { useClockPref, type ClockPref } from "@/lib/time-format";
 import { SCHEDULE_LAYOUTS, useScheduleLayout } from "@/lib/schedule-layout";
 import { playBreakAlert, playChime } from "@/lib/notify-sound";
 import { useBreakAlertSound } from "@/lib/break-alert-sound";
@@ -392,6 +394,10 @@ function AccountSettings() {
       <MyFaceCard />
 
       <LanguageSettings />
+
+      {(primaryRole === "company_admin" || primaryRole === "super_admin" || primaryRole === "supervisor") && (
+        <TimeFormatSettings />
+      )}
 
       <AppearanceSettings />
 
@@ -747,6 +753,56 @@ function LanguageSettings() {
               }`}
             >
               <span className="block text-sm font-medium text-foreground">{o.native}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Normal (7:00 PM) or military (19:00) time, everywhere in the app. Saved on
+ * this device, like the language. Only admins and supervisors get the card —
+ * see `@/lib/time-format`.
+ */
+function TimeFormatSettings() {
+  const { pref: saved, setPref } = useClockPref();
+  const { lang } = useLang();
+  // Nothing chosen yet: times follow the language, and Spanish reads 24-hour.
+  const pref: ClockPref = saved ?? (lang === "es" ? "24" : "12");
+  const t = useT("shell");
+  const options: { value: ClockPref; label: string; example: string }[] = [
+    { value: "12", label: "Normal time", example: "7:00 PM" },
+    { value: "24", label: "Military time", example: "19:00" },
+  ];
+  return (
+    <div className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+      <div className="mb-1 flex items-center gap-2">
+        <Clock className="h-5 w-5 text-primary" />
+        <h3 className="font-semibold text-foreground">{t("Time format")}</h3>
+      </div>
+      <p className="mb-4 text-xs text-muted-foreground">
+        {t("How times show on every screen. Saved on this device.")}
+      </p>
+      <div role="radiogroup" aria-label={t("Time format")} className="grid gap-2 sm:grid-cols-2">
+        {options.map((o) => {
+          const active = pref === o.value;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => setPref(o.value)}
+              className={`rounded-lg border p-3 text-left transition-colors ${
+                active
+                  ? "border-primary bg-primary-soft/40 ring-1 ring-primary"
+                  : "border-border hover:bg-accent/50"
+              }`}
+            >
+              <span className="block text-sm font-medium text-foreground">{t(o.label)}</span>
+              <span className="block text-xs text-muted-foreground">{o.example}</span>
             </button>
           );
         })}

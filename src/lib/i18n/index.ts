@@ -2,6 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { es as esDateLocale } from "date-fns/locale/es";
 import type { Locale } from "date-fns";
 import { ES, ES_AREAS, type Area } from "./es";
+import { clockOverride, useClockOverride, type ClockPref } from "@/lib/time-format";
 
 /**
  * Language.
@@ -111,11 +112,25 @@ export function useDateLocale(): Locale | undefined {
  * words around them whatever the browser is set to.
  */
 export function useLocaleTag(): string | undefined {
-  return useLang().lang === "es" ? "es" : undefined;
+  const { lang } = useLang();
+  const clock = useClockOverride();
+  return withClock(lang === "es" ? "es" : undefined, clock);
 }
 
 export function localeTag(): string | undefined {
-  return read() === "es" ? "es" : undefined;
+  return withClock(read() === "es" ? "es" : undefined, clockOverride());
+}
+
+/**
+ * A chosen clock rides on the locale tag (`-u-hc-h23` / `-u-hc-h12`), so every
+ * Intl call that already takes the tag follows it. English has no tag of its
+ * own, so it uses the browser's locale to keep its date order. See
+ * `@/lib/time-format`.
+ */
+function withClock(tag: string | undefined, clock: ClockPref | null): string | undefined {
+  if (!clock) return tag;
+  const base = tag ?? new Intl.DateTimeFormat().resolvedOptions().locale.split("-u-")[0];
+  return `${base}-u-hc-${clock === "24" ? "h23" : "h12"}`;
 }
 
 /** Keeps <html lang> in step with the choice. Mount once near the root. */

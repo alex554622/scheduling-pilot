@@ -6,7 +6,7 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -50,6 +50,7 @@ import { usePushRegistration } from "@/lib/push-subscription";
 import { useThemeController } from "@/lib/theme";
 import { useLangController, useLocaleTag, useT } from "@/lib/i18n";
 import { useMessageAlerts } from "@/lib/message-alerts";
+import { setClockAllowed, useClockOverride } from "@/lib/time-format";
 import { unlockSound } from "@/lib/notify-sound";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BrandLogo, BrandMark } from "@/components/brand";
@@ -286,6 +287,17 @@ function AuthLayout() {
   useThemeController();
   // <html lang>, so screen readers and the browser's own translate offer agree.
   useLangController();
+  // 24-hour time is an admin and supervisor choice (Settings > Time format).
+  // Anyone else, and every page outside this layout, reads normal time.
+  const canPickClock =
+    primaryRole === "company_admin" ||
+    primaryRole === "super_admin" ||
+    primaryRole === "supervisor";
+  useLayoutEffect(() => {
+    setClockAllowed(canPickClock);
+    return () => setClockAllowed(false);
+  }, [canPickClock]);
+  const clockChoice = useClockOverride();
   // A pop-up and a chime when someone posts on Messages, on any page.
   useMessageAlerts();
   // Keeps this device on the list the server delivers to, so the notifications
@@ -860,8 +872,10 @@ function AuthLayout() {
             <PlanLocked capability={lockedCapability} isAdmin={primaryRole === "company_admin"} />
           ) : (
             // Keyed by company: switching remounts every page, so no state
-            // read for one company survives into the next.
-            <Outlet key={company?.id ?? "no-company"} />
+            // read for one company survives into the next. Also by time
+            // format, so every time on the page redraws in the new style. Also by time format,
+            // so every time on the page redraws in the new style.
+            <Outlet key={`${company?.id ?? "no-company"}:${clockChoice ?? "lang"}`} />
           )}
         </main>
       </div>
