@@ -173,6 +173,10 @@ export function translateRuleMessage(msg: string | undefined | null): string | u
     "Only an admin can remove time off that has been approved.",
     "Answer this request with Approve or Deny on the Time off page.",
     "A punch can't be in the future. Check the date and time.",
+    // Timecard approval (20261209120000_timecard_approvals.sql)
+    "This pay period is approved. Un-approve it before changing its punches.",
+    "Part of this pay period is already approved. Un-approve that period first.",
+    "A pay period can't be approved before it starts.",
   ]) {
     if (msg.includes(known)) return translate(known);
   }

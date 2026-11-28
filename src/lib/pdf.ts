@@ -339,6 +339,13 @@ export interface TimecardPdfData {
   employeeName: string;
   position?: string | null;
   periodLabel: string;
+  /**
+   * The period's approval, ready to print ("Approved by … on …", "Not
+   * approved", or which part is approved). Null leaves the line off.
+   */
+  approval?: string | null;
+  /** Whether the whole period is approved; prints the line in bold. */
+  approved?: boolean;
   /** The heading under the company name: the simple or the detailed card. */
   title?: string;
   /** Detailed card only (null on the simple one): the period's notes. */
@@ -423,6 +430,18 @@ export async function downloadTimecardPdf(data: TimecardPdfData): Promise<void> 
                 color: MUTED,
                 margin: [0, 2, 0, 0],
               },
+              ...(data.approval
+                ? [
+                    {
+                      text: data.approval,
+                      fontSize: 8,
+                      alignment: "right" as const,
+                      bold: !!data.approved,
+                      color: data.approved ? INK : MUTED,
+                      margin: [0, 2, 0, 0] as [number, number, number, number],
+                    },
+                  ]
+                : []),
             ],
           },
         ],

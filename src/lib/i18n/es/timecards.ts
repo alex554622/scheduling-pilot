@@ -379,4 +379,23 @@ export const timecards: Record<string, string> = {
   "Withdraw": "Retirar",
   "{kind} · awaiting approval": "{kind} · por aprobar",
   "Answer this request with Approve or Deny on the Time off page.": "Responde esta solicitud con Aprobar o Rechazar en la página de Tiempo libre.",
+  // Timecard approval
+  "Not approved": "Sin aprobar",
+  "Partly approved: {periods}": "Aprobada en parte: {periods}",
+  "a manager": "un gerente",
+  "Approved by {name} on {date}": "Aprobada por {name} el {date}",
+  "as part of {period}": "como parte de {period}",
+  "Approved days are locked. Un-approve the period to change its punches.":
+    "Los días aprobados están bloqueados. Quita la aprobación del periodo para cambiar sus registros.",
+  "Mark this pay period as checked and final": "Marcar este periodo de pago como revisado y definitivo",
+  "Approve week": "Aprobar semana",
+  "Approve 2 weeks": "Aprobar 2 semanas",
+  "Un-approve": "Quitar aprobación",
+  "You can't un-approve this time card.": "No puedes quitar la aprobación de esta tarjeta de tiempo.",
+  "This pay period is approved. Un-approve it before changing its punches.":
+    "Este periodo de pago está aprobado. Quita la aprobación antes de cambiar sus registros.",
+  "Part of this pay period is already approved. Un-approve that period first.":
+    "Parte de este periodo de pago ya está aprobada. Quita primero la aprobación de ese periodo.",
+  "A pay period can't be approved before it starts.":
+    "Un periodo de pago no se puede aprobar antes de que empiece.",
 };
