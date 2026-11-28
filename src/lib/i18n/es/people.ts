@@ -165,8 +165,8 @@ export const people: Record<string, string> = {
   "On the timecard list, but not on the schedule.": "En la lista de tarjetas de tiempo, pero no en el horario.",
   "On the schedule and the timecards, even if they are an admin.":
     "En el horario y las tarjetas de tiempo, aunque sea administrador.",
-  "Employees show everywhere. Admins follow “Hide admins from the rosters” in App rules.":
-    "Los empleados aparecen en todos lados. Los administradores siguen “Ocultar a los administradores de las listas” en Reglas de la app.",
+  "Employees show everywhere. Admins follow “Hide admins from the rosters” in Company rules.":
+    "Los empleados aparecen en todos lados. Los administradores siguen “Ocultar a los administradores de las listas” en Reglas de la empresa.",
   "No locations yet — add them under Settings → Organization → Locations.":
     "Aún no hay ubicaciones — agrégalas en Configuración → Organización → Ubicaciones.",
   "Their hours on the timecard are split by the location each shift was worked at.":
@@ -255,9 +255,9 @@ export const people: Record<string, string> = {
   // App rules
   "Admin only": "Solo administradores",
   "Only company admins can manage app rules. Contact your administrator if you need a change.":
-    "Solo los administradores de la empresa pueden gestionar las reglas de la aplicación. Contacta a tu administrador si necesitas un cambio.",
+    "Solo los administradores de la empresa pueden gestionar las reglas de la empresa. Contacta a tu administrador si necesitas un cambio.",
   "Back to Dashboard": "Volver al panel",
-  "App rules": "Reglas de la aplicación",
+  "Company rules": "Reglas de la empresa",
   "Admin-only controls for timecards, clock-in behavior, and scheduling across {company}.":
     "Controles solo para administradores sobre tarjetas de tiempo, registro de entrada y horarios en {company}.",
   "Loading settings…": "Cargando configuración…",
@@ -473,7 +473,7 @@ export const people: Record<string, string> = {
   "Location": "Ubicación",
   "— no location —": "— sin ubicación —",
   "None set up yet.": "Aún no hay ninguno.",
-  "What people do, picked from Edit member. A position belongs to one or more departments; pay rules for positions are under App rules.": "Lo que hace cada persona, elegido en Editar miembro. Un puesto pertenece a uno o más departamentos; las reglas de pago por puesto están en Reglas de la app.",
+  "What people do, picked from Edit member. A position belongs to one or more departments; pay rules for positions are under Company rules.": "Lo que hace cada persona, elegido en Editar miembro. Un puesto pertenece a uno o más departamentos; las reglas de pago por puesto están en Reglas de la empresa.",
   "Not in a department yet": "Aún no está en un departamento",
   "Delete “{name}”? People who hold it are left without a position. To keep it on old records, turn it off instead.": "¿Eliminar “{name}”? Quien lo tiene se queda sin puesto. Para conservarlo en los registros anteriores, desactívalo.",
   "Departments with this position": "Departamentos con este puesto",
@@ -503,7 +503,7 @@ export const people: Record<string, string> = {
   "Replace their clock-in locations with:": "Reemplazar sus ubicaciones para registrar entrada con:",
   // Team rules
   "Team rules": "Reglas del equipo",
-  "Clock-in, timesheet and visibility rules for one team. Anything you leave on the company setting follows the App rules.": "Reglas de entrada, de hojas de horas y de visibilidad para un equipo. Lo que dejes con el ajuste de la empresa sigue las Reglas de la app.",
+  "Clock-in, timesheet and visibility rules for one team. Anything you leave on the company setting follows the Company rules.": "Reglas de entrada, de hojas de horas y de visibilidad para un equipo. Lo que dejes con el ajuste de la empresa sigue las Reglas de la empresa.",
   "No teams to set rules for": "No hay equipos para los que puedas fijar reglas",
   "Team rules apply to departments. Add departments under Organization first.": "Las reglas del equipo se aplican a departamentos. Primero agrega departamentos en Organización.",
   "Only company admins, and supervisors of a whole department, can set team rules.": "Solo los administradores de la empresa y los supervisores de un departamento completo pueden fijar reglas del equipo.",
@@ -562,7 +562,7 @@ export const people: Record<string, string> = {
   "Set a temporary password": "Establecer una contraseña temporal",
   // Position rules and the automatic meal break
   "Employee position rules": "Reglas por puesto del empleado",
-  "Employment rules for one position. Everyone with the position follows them, whatever their department. Anything left on the company setting follows the App rules.": "Reglas laborales para un puesto. Todos los que tienen el puesto las siguen, sea cual sea su departamento. Lo que dejes con el ajuste de la empresa sigue las Reglas de la app.",
+  "Employment rules for one position. Everyone with the position follows them, whatever their department. Anything left on the company setting follows the Company rules.": "Reglas laborales para un puesto. Todos los que tienen el puesto las siguen, sea cual sea su departamento. Lo que dejes con el ajuste de la empresa sigue las Reglas de la empresa.",
   "No positions to set rules for": "No hay puestos para fijar reglas",
   "Employee position rules apply to positions. Add positions under Organization first.": "Las reglas por puesto del empleado se aplican a puestos. Primero agrega puestos en Organización.",
   "On for this position": "Activado para este puesto",
@@ -602,7 +602,6 @@ export const people: Record<string, string> = {
   "Use company rules for this position": "Usar las reglas de la empresa para este puesto",
   "Save employee position rules": "Guardar reglas por puesto del empleado",
   "Each position can change its own clock-in, break, timesheet and pay rules in": "Cada puesto puede cambiar sus propias reglas de entrada, descansos, hojas de horas y pago en",
-  "Overtime, breaks, rounding, clock-in limits, paid meals, differentials and the automatic meal break can be set for each position under Employee position rules. A position follows these App rules wherever it sets nothing of its own.": "Las horas extra, descansos, redondeo, límites de entrada, comidas pagadas, diferenciales y la comida automática se pueden fijar para cada puesto en Reglas por puesto del empleado. Un puesto sigue estas Reglas de la app donde no fija nada propio.",
   "On: the dashboard shows each employee who else in their department is working, on a break or due in today. Off: employees see only themselves — their own status and their own shift. A position can set its own in Employee position rules. Supervisors always see the departments they run; admins see everyone.": "Activado: el panel muestra a cada empleado quién más de su departamento está trabajando, en descanso o por llegar hoy. Desactivado: los empleados solo se ven a sí mismos — su estado y su turno. Un puesto puede fijar el suyo en Reglas por puesto del empleado. Los supervisores siempre ven los departamentos que dirigen; los administradores ven a todos.",
   "How overtime is counted": "Cómo se cuentan las horas extra",
   "By hours worked (a day, a week)": "Por horas trabajadas (al día, a la semana)",
@@ -610,4 +609,26 @@ export const people: Record<string, string> = {
   "Minimum time outside the schedule (minutes)": "Tiempo mínimo fuera del horario (minutos)",
   "Time worked before the shift or after it counts as overtime once it reaches this many minutes; less than that stays regular time. Before and after are counted separately. Only days with a published shift have overtime, and the hours-a-day and hours-a-week rules don't apply to this position. Clock times are never changed.": "El tiempo trabajado antes o después del turno cuenta como horas extra cuando llega a estos minutos; menos que eso sigue siendo tiempo normal. Antes y después se cuentan por separado. Solo los días con turno publicado tienen horas extra, y las reglas de horas al día y a la semana no se aplican a este puesto. Las horas registradas nunca se cambian.",
   "In effect for this position: breaks {breaks}; overtime for time outside the published schedule of {ot} min or more; automatic meal break {meal}.": "Vigente para este puesto: descansos {breaks}; horas extra por tiempo fuera del horario publicado de {ot} min o más; comida automática {meal}.",
+  "Every rule here can also be set for one position under Employee position rules. A position follows these Company rules wherever it sets nothing of its own.":
+    "Cada regla de aquí también se puede fijar para un puesto en Reglas por puesto del empleado. Un puesto sigue estas Reglas de la empresa donde no fija nada propio.",
+  "Admins and supervisors only": "Solo administradores y supervisores",
+  "Only company admins and supervisors can manage company rules. Contact your administrator if you need a change.":
+    "Solo los administradores y supervisores de la empresa pueden gestionar las reglas de la empresa. Contacta a tu administrador si necesitas un cambio.",
+  "Timecard, clock-in, break, pay and scheduling rules for everyone at {company}.":
+    "Reglas de tarjetas de tiempo, entrada, descansos, pago y horarios para todos en {company}.",
+  "Timecard, clock-in, break, pay and scheduling rules for everyone at {company}. You can change the ones an admin has opened to supervisors; the rest are locked.":
+    "Reglas de tarjetas de tiempo, entrada, descansos, pago y horarios para todos en {company}. Puedes cambiar las que un administrador abrió a los supervisores; las demás están bloqueadas.",
+  "Only an admin can change this": "Solo un administrador puede cambiar esto",
+  "Time worked before the shift or after it counts as overtime once it reaches this many minutes; less than that stays regular time. Before and after are counted separately. Only days with a published shift have overtime, and the hours-a-day and hours-a-week rules don't apply. Clock times are never changed.":
+    "El tiempo trabajado antes o después del turno cuenta como horas extra cuando llega a estos minutos; menos que eso sigue siendo tiempo normal. Antes y después se cuentan por separado. Solo los días con turno publicado tienen horas extra, y las reglas por día y por semana no se aplican. Las horas marcadas nunca se cambian.",
+  "A position with pay rules of its own uses those instead.":
+    "Un puesto con reglas de pago propias usa las suyas.",
+  "Company rules supervisors can change": "Reglas de la empresa que los supervisores pueden cambiar",
+  "Supervisors can open Company rules and change the groups you tick here, for the whole company. Everything else stays locked for them, and only an admin can change this list or the switches above.":
+    "Los supervisores pueden abrir Reglas de la empresa y cambiar los grupos que marques aquí, para toda la empresa. Todo lo demás queda bloqueado para ellos, y solo un administrador puede cambiar esta lista o los interruptores de arriba.",
+  "Punch rounding and workday start": "Redondeo de registros e inicio de la jornada",
+  "Clock-in location, GPS, shared clock-in and limits": "Ubicación de entrada, GPS, entrada compartida y límites",
+  "Breaks and break reminders": "Descansos y recordatorios de descanso",
+  "Paid meal breaks and shift differential": "Comidas pagadas y diferencial de turno",
+  "Schedule and time cards (late marks)": "Horario y tarjetas de tiempo (retardos)",
 };

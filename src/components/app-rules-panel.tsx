@@ -3,7 +3,11 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
-import { DEFAULT_APP_RULES, type AppRules as LibAppRules } from "@/lib/app-rules";
+import {
+  DEFAULT_APP_RULES,
+  RULE_GROUPS,
+  type AppRules as LibAppRules,
+} from "@/lib/app-rules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,12 +17,15 @@ import {
   Loader2,
   Check,
   Clock,
+  Coffee,
   FileClock,
   Calendar,
   CalendarClock,
   ShieldAlert,
   EyeOff,
+  Lock,
   UserCheck,
+  Wallet,
 } from "lucide-react";
 import { errorMessage } from "@/lib/error-message";
 
@@ -30,19 +37,30 @@ import { errorMessage } from "@/lib/error-message";
 type AppRules = LibAppRules;
 const DEFAULTS = DEFAULT_APP_RULES;
 
+const hhmm = (v: string) => (v ?? "").slice(0, 5);
+
+/** Which of the RULE_GROUPS a list of keys covers in full. */
+function groupsOf(keys: string[]): Set<string> {
+  const have = new Set(keys);
+  return new Set(RULE_GROUPS.filter((g) => g.keys.every((k) => have.has(k))).map((g) => g.id));
+}
+
 /**
- * The company's App rules editor. Shown as the "App rules" tab of Settings;
- * the old /app-rules address forwards there.
+ * The company's Company rules editor (once "App rules"). Shown as the
+ * "Company rules" tab of Settings; the old /app-rules address forwards there.
+ * Admins change everything. Supervisors change the groups an admin has let
+ * them (`supervisor_rule_keys`) and see the rest locked.
  */
 export function AppRulesPanel() {
   const t = useT("people");
   const { primaryRole, company, loading } = useAuth();
   const qc = useQueryClient();
   const isAdmin = primaryRole === "company_admin" || primaryRole === "super_admin";
+  const isSupervisor = !isAdmin && primaryRole === "supervisor";
 
   const settingsQ = useQuery({
     queryKey: ["company-settings", company?.id],
-    enabled: !!company?.id && isAdmin,
+    enabled: !!company?.id && (isAdmin || isSupervisor),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("companies")
@@ -62,12 +80,32 @@ export function AppRulesPanel() {
     if (settingsQ.data) setRules(settingsQ.data);
   }, [settingsQ.data]);
 
+  // What this supervisor may change, by group; an admin may change them all.
+  const allowedGroups = groupsOf(settingsQ.data?.supervisor_rule_keys ?? []);
+  const canGroup = (id: string) => isAdmin || allowedGroups.has(id);
+
   const save = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase
-        .from("companies")
-        .update({ settings: rules as unknown as never })
-        .eq("id", company!.id);
+      if (isAdmin) {
+        const { error } = await supabase
+          .from("companies")
+          .update({ settings: rules as unknown as never })
+          .eq("id", company!.id);
+        if (error) throw error;
+        return;
+      }
+      // A supervisor sends only what they changed, inside the groups they may
+      // change; save_company_rules() checks it again.
+      const before = settingsQ.data ?? DEFAULTS;
+      const patch: Record<string, unknown> = {};
+      for (const g of RULE_GROUPS) {
+        if (!canGroup(g.id)) continue;
+        for (const k of g.keys) {
+          if (JSON.stringify(rules[k]) !== JSON.stringify(before[k])) patch[k] = rules[k];
+        }
+      }
+      if (Object.keys(patch).length === 0) return;
+      const { error } = await supabase.rpc("save_company_rules" as never, { _rules: patch } as never);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -82,14 +120,14 @@ export function AppRulesPanel() {
 
   if (loading) return <div className="text-sm text-muted-foreground">{t("Loading…")}</div>;
 
-  if (!isAdmin) {
+  if (!isAdmin && !isSupervisor) {
     return (
       <div className="max-w-xl rounded-xl border border-border bg-card p-8 text-center shadow-[var(--shadow-card)]">
         <ShieldAlert className="mx-auto h-10 w-10 text-muted-foreground" />
-        <h2 className="mt-3 text-lg font-semibold text-foreground">{t("Admin only")}</h2>
+        <h2 className="mt-3 text-lg font-semibold text-foreground">{t("Admins and supervisors only")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {t(
-            "Only company admins can manage app rules. Contact your administrator if you need a change.",
+            "Only company admins and supervisors can manage company rules. Contact your administrator if you need a change.",
           )}
         </p>
         <Link to="/dashboard" className="mt-4 inline-block text-sm text-primary underline">
@@ -102,15 +140,49 @@ export function AppRulesPanel() {
   const set = <K extends keyof AppRules>(k: K, v: AppRules[K]) =>
     setRules((r) => ({ ...r, [k]: v }));
 
+  /**
+   * One group's controls: locked for a supervisor the admin hasn't let change
+   * them. A disabled fieldset disables every input and switch inside it.
+   */
+  // A function, not a component: a component declared here would be a new
+  // type every render and remount the inputs, losing focus on each keystroke.
+  const gate = (group: string, children: React.ReactNode) =>
+    canGroup(group) ? (
+      <>{children}</>
+    ) : (
+      <fieldset disabled className="relative space-y-2 opacity-60">
+        <p className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+          <Lock className="h-3 w-3" /> {t("Only an admin can change this")}
+        </p>
+        {children}
+      </fieldset>
+    );
+
+  const toggleGroup = (id: string, on: boolean) => {
+    const keys = RULE_GROUPS.find((g) => g.id === id)?.keys ?? [];
+    const have = new Set(rules.supervisor_rule_keys ?? []);
+    for (const k of keys) {
+      if (on) have.add(k);
+      else have.delete(k);
+    }
+    set("supervisor_rule_keys", [...have]);
+  };
+  const supervisorGroups = groupsOf(rules.supervisor_rule_keys ?? []);
+  const anyEditable = isAdmin || allowedGroups.size > 0;
+
   return (
     <div className="max-w-3xl space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold text-foreground">{t("App rules")}</h2>
+        <h2 className="text-2xl font-semibold text-foreground">{t("Company rules")}</h2>
         <p className="text-sm text-muted-foreground">
-          {t(
-            "Admin-only controls for timecards, clock-in behavior, and scheduling across {company}.",
-            { company: company?.name ?? t("your company") },
-          )}
+          {isAdmin
+            ? t("Timecard, clock-in, break, pay and scheduling rules for everyone at {company}.", {
+                company: company?.name ?? t("your company"),
+              })
+            : t(
+                "Timecard, clock-in, break, pay and scheduling rules for everyone at {company}. You can change the ones an admin has opened to supervisors; the rest are locked.",
+                { company: company?.name ?? t("your company") },
+              )}
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
           {t("Each position can change its own clock-in, break, timesheet and pay rules in")}{" "}
@@ -131,9 +203,44 @@ export function AppRulesPanel() {
               <FileClock className="h-5 w-5 text-primary" />
               <h3 className="font-semibold text-foreground">{t("Timecard rules")}</h3>
             </div>
-            <div className="mb-4 rounded-lg border border-border bg-muted/30 p-3">
+            {gate("overtime", <div className="mb-4 rounded-lg border border-border bg-muted/30 p-3">
               <p className="text-sm font-medium text-foreground">{t("Overtime")}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <div className="mt-2 space-y-1.5">
+                <Label htmlFor="company-ot-mode">{t("How overtime is counted")}</Label>
+                <select
+                  id="company-ot-mode"
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  value={rules.schedule_overtime ? "schedule" : "hours"}
+                  onChange={(e) => set("schedule_overtime", e.target.value === "schedule")}
+                >
+                  <option value="hours">{t("By hours worked (a day, a week)")}</option>
+                  <option value="schedule">{t("Outside the published schedule")}</option>
+                </select>
+              </div>
+              {rules.schedule_overtime ? (
+                <div className="mt-3 space-y-1.5">
+                  <Label>{t("Minimum time outside the schedule (minutes)")}</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={240}
+                    value={rules.schedule_ot_threshold_minutes}
+                    onChange={(e) =>
+                      set(
+                        "schedule_ot_threshold_minutes",
+                        Math.max(0, Math.min(240, Math.round(Number(e.target.value) || 0))),
+                      )
+                    }
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      "Time worked before the shift or after it counts as overtime once it reaches this many minutes; less than that stays regular time. Before and after are counted separately. Only days with a published shift have overtime, and the hours-a-day and hours-a-week rules don't apply. Clock times are never changed.",
+                    )}
+                  </p>
+                </div>
+              ) : (
+              <>
+              <p className="mt-3 text-xs text-muted-foreground">
                 {t(
                   "Daily rules apply first; the weekly threshold then promotes whatever regular hours are left, so a long day is never counted twice. Any field set to 0 turns that rule off.",
                 )}
@@ -169,10 +276,13 @@ export function AppRulesPanel() {
                   />
                 </Field>
               </div>
-            </div>
+              </>
+              )}
+            </div>)}
 
             {/* Rounding is nearest, never up or never down, so it costs the
                 employee no more than it costs the company. */}
+            {gate("rounding", <>
             <div className="mb-4 rounded-lg border border-border bg-muted/30 p-3">
               <p className="text-sm font-medium text-foreground">{t("Punch rounding")}</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
@@ -225,13 +335,15 @@ export function AppRulesPanel() {
                 />
               </Field>
             </div>
+            </>)}
             <div className="mt-4">
+              {gate("edit_note",
               <ToggleRow
                 label="Require a note when someone edits time"
                 description="Admins and supervisors must say why when they add, change or delete someone's punch."
                 checked={rules.require_edit_note}
                 onChange={(v) => set("require_edit_note", v)}
-              />
+              />)}
             </div>
           </section>
 
@@ -245,6 +357,7 @@ export function AppRulesPanel() {
               {/* Two ways to use the worksite location. Either way the punch
                   records where it happened; this only decides whether being
                   too far away stops the punch or is simply noted. */}
+              {gate("clock_in", <div className="space-y-4">
               <div className="rounded-md border border-border bg-secondary/30 px-3 py-2">
                 <div className="text-sm font-medium text-foreground">{t("Clock-in location")}</div>
                 <div className="text-xs text-muted-foreground">
@@ -296,6 +409,27 @@ export function AppRulesPanel() {
                   onChange={(v) => set("allow_kiosk", v)}
                 />
               </div>
+              <Field label="Auto clock-out after (hours, 0 = off)">
+                <Input
+                  type="number"
+                  min={0}
+                  max={24}
+                  value={rules.auto_clockout_hours}
+                  onChange={(e) => set("auto_clockout_hours", Number(e.target.value))}
+                />
+              </Field>
+              </div>)}
+            </div>
+          </section>
+
+          {/* Breaks */}
+          <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+            <div className="mb-4 flex items-center gap-2">
+              <Coffee className="h-5 w-5 text-primary" />
+              <h3 className="font-semibold text-foreground">{t("Breaks")}</h3>
+            </div>
+            <div className="space-y-4">
+              {gate("breaks", <div className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-3">
                 <ToggleRow
                   label="Allow 10-min break (paid)"
@@ -331,15 +465,6 @@ export function AppRulesPanel() {
                   )}
                 </p>
               </div>
-              <Field label="Auto clock-out after (hours, 0 = off)">
-                <Input
-                  type="number"
-                  min={0}
-                  max={24}
-                  value={rules.auto_clockout_hours}
-                  onChange={(e) => set("auto_clockout_hours", Number(e.target.value))}
-                />
-              </Field>
 
               <div className="rounded-lg border border-border bg-muted/30 p-3">
                 <p className="text-sm font-medium text-foreground">{t("Break reminders")}</p>
@@ -371,7 +496,122 @@ export function AppRulesPanel() {
                   </Field>
                 </div>
               </div>
+              </div>)}
+
+              {gate("pay",
+              <ToggleRow
+                label="Paid meal breaks"
+                description="30- and 60-minute breaks count as time worked, like the 10-minute break."
+                checked={rules.paid_meal_breaks}
+                onChange={(v) => set("paid_meal_breaks", v)}
+              />)}
+
+              {gate("meal", <div className="rounded-lg border border-border bg-muted/30 p-3">
+                <p className="text-sm font-medium text-foreground">{t("Automatic meal break")}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {t(
+                    "Takes an unpaid meal break off each shift automatically, so people don't clock out and back in for it. A shift where a 30- or 60-minute break was punched is never charged twice. Employees can report a missed, short or interrupted meal break on their timecard; admins and supervisors can correct or remove it.",
+                  )}
+                </p>
+                <div className="mt-3 grid gap-4 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="company-auto-meal">{t("Deduction")}</Label>
+                    <select
+                      id="company-auto-meal"
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      value={
+                        rules.auto_meal_minutes <= 0
+                          ? "off"
+                          : rules.auto_meal_minutes === 30 || rules.auto_meal_minutes === 60
+                            ? String(rules.auto_meal_minutes)
+                            : "custom"
+                      }
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        set("auto_meal_minutes", v === "off" ? 0 : v === "custom" ? 45 : Number(v));
+                      }}
+                    >
+                      <option value="off">{t("Off — employees punch their own meal break")}</option>
+                      <option value="30">{t("30 minutes, unpaid")}</option>
+                      <option value="60">{t("60 minutes, unpaid")}</option>
+                      <option value="custom">{t("Custom length")}</option>
+                    </select>
+                  </div>
+                  {rules.auto_meal_minutes > 0 &&
+                    rules.auto_meal_minutes !== 30 &&
+                    rules.auto_meal_minutes !== 60 && (
+                      <Field label="Minutes">
+                        <Input
+                          type="number"
+                          min={1}
+                          max={180}
+                          value={rules.auto_meal_minutes}
+                          onChange={(e) =>
+                            set(
+                              "auto_meal_minutes",
+                              Math.max(1, Math.min(180, Math.round(Number(e.target.value) || 1))),
+                            )
+                          }
+                        />
+                      </Field>
+                    )}
+                  {rules.auto_meal_minutes > 0 && (
+                    <Field label="Only on shifts of at least (hours)">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={24}
+                        step={0.5}
+                        value={rules.auto_meal_after_hours}
+                        onChange={(e) =>
+                          set("auto_meal_after_hours", Math.max(0, Math.min(24, Number(e.target.value) || 0)))
+                        }
+                      />
+                    </Field>
+                  )}
+                </div>
+              </div>)}
             </div>
+          </section>
+
+          {/* Pay */}
+          <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+            <div className="mb-4 flex items-center gap-2">
+              <Wallet className="h-5 w-5 text-primary" />
+              <h3 className="font-semibold text-foreground">{t("Pay")}</h3>
+            </div>
+            {gate("pay", <div className="space-y-3">
+              <ToggleRow
+                label="Shift differential"
+                description="Hours worked inside this window are marked on the time card. Breaks that aren't paid come off."
+                checked={rules.diff_enabled}
+                onChange={(v) => set("diff_enabled", v)}
+              />
+              {rules.diff_enabled && (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field label="Shown on the card as">
+                    <Input value={rules.diff_label} onChange={(e) => set("diff_label", e.target.value)} />
+                  </Field>
+                  <Field label="From">
+                    <Input
+                      type="time"
+                      value={hhmm(rules.diff_start)}
+                      onChange={(e) => set("diff_start", e.target.value)}
+                    />
+                  </Field>
+                  <Field label="To">
+                    <Input
+                      type="time"
+                      value={hhmm(rules.diff_end)}
+                      onChange={(e) => set("diff_end", e.target.value)}
+                    />
+                  </Field>
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                {t("A position with pay rules of its own uses those instead.")}
+              </p>
+            </div>)}
           </section>
 
           {/* Schedule ↔ time cards. Off by default: a company that never
@@ -381,7 +621,7 @@ export function AppRulesPanel() {
               <CalendarClock className="h-5 w-5 text-primary" />
               <h3 className="font-semibold text-foreground">{t("Schedule and time cards")}</h3>
             </div>
-            <div className="space-y-4">
+            {gate("lateness", <div className="space-y-4">
               <ToggleRow
                 label="Connect the schedule to time cards"
                 description="Each clock-in is read against the person's published shift. Anyone who clocks in after their shift start is marked late on the time clock and on their timecard. Draft shifts don't count, and editing a shift updates the mark."
@@ -411,7 +651,7 @@ export function AppRulesPanel() {
                   </p>
                 </div>
               )}
-            </div>
+            </div>)}
           </section>
 
           {/* Scheduling options */}
@@ -420,7 +660,7 @@ export function AppRulesPanel() {
               <Calendar className="h-5 w-5 text-primary" />
               <h3 className="font-semibold text-foreground">{t("Scheduling options")}</h3>
             </div>
-            <div className="space-y-4">
+            {gate("scheduling", <div className="space-y-4">
               {/* Two ways to run a schedule. Showing both in the menu only
                   makes an admin choose the same thing twice. */}
               <div className="rounded-md border border-border bg-secondary/30 px-3 py-2">
@@ -488,7 +728,7 @@ export function AppRulesPanel() {
                 checked={rules.allow_time_off_requests}
                 onChange={(v) => set("allow_time_off_requests", v)}
               />
-            </div>
+            </div>)}
           </section>
 
           {/* What employees see */}
@@ -497,6 +737,7 @@ export function AppRulesPanel() {
               <EyeOff className="h-5 w-5 text-primary" />
               <h3 className="font-semibold text-foreground">{t("What employees see")}</h3>
             </div>
+            {gate("visibility", <div className="space-y-2">
             <ToggleRow
               label="Hide admins from the rosters"
               description="The default for admins: they drop off the dashboard roster, the schedule grid, the timecard table and the list of people a shift can be traded with — on everyone's screen, including their own. They can still open their own timecard. To treat one person differently, use “Shows up on” in their Edit member dialog."
@@ -515,9 +756,11 @@ export function AppRulesPanel() {
               checked={rules.departments_separate}
               onChange={(v) => set("departments_separate", v)}
             />
+            </div>)}
           </section>
 
-          {/* What supervisors may do */}
+          {/* What supervisors may do: an admin's to decide, never a supervisor's. */}
+          {isAdmin && (
           <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
             <div className="mb-4 flex items-center gap-2">
               <UserCheck className="h-5 w-5 text-primary" />
@@ -541,7 +784,34 @@ export function AppRulesPanel() {
               checked={rules.supervisors_edit_schedule}
               onChange={(v) => set("supervisors_edit_schedule", v)}
             />
+            <div className="mt-3 rounded-lg border border-border bg-muted/30 p-3">
+              <p className="text-sm font-medium text-foreground">
+                {t("Company rules supervisors can change")}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {t(
+                  "Supervisors can open Company rules and change the groups you tick here, for the whole company. Everything else stays locked for them, and only an admin can change this list or the switches above.",
+                )}
+              </p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {RULE_GROUPS.map((g) => (
+                  <label
+                    key={g.id}
+                    className="flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4"
+                      checked={supervisorGroups.has(g.id)}
+                      onChange={(e) => toggleGroup(g.id, e.target.checked)}
+                    />
+                    {t(g.label)}
+                  </label>
+                ))}
+              </div>
+            </div>
           </section>
+          )}
 
           {err && (
             <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>
@@ -551,7 +821,7 @@ export function AppRulesPanel() {
             <Button variant="outline" onClick={() => settingsQ.data && setRules(settingsQ.data)}>
               {t("Reset")}
             </Button>
-            <Button onClick={() => save.mutate()} disabled={save.isPending}>
+            <Button onClick={() => save.mutate()} disabled={save.isPending || !anyEditable}>
               {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               {saved && <Check className="h-4 w-4" />}
               {saved ? t("Saved") : t("Save rules")}
@@ -560,7 +830,7 @@ export function AppRulesPanel() {
 
           <p className="text-xs text-muted-foreground">
             {t(
-              "Overtime, breaks, rounding, clock-in limits, paid meals, differentials and the automatic meal break can be set for each position under Employee position rules. A position follows these App rules wherever it sets nothing of its own.",
+              "Every rule here can also be set for one position under Employee position rules. A position follows these Company rules wherever it sets nothing of its own.",
             )}
           </p>
         </>

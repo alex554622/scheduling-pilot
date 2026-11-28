@@ -261,7 +261,7 @@ export const shell: Record<string, string> = {
   "Reports": "Reportes",
   "Audit log": "Bitácora de auditoría",
   "Billing": "Facturación",
-  "App rules": "Reglas de la app",
+  "Company rules": "Reglas de la empresa",
   "My account": "Mi cuenta",
   "Super Admin": "Superadministrador",
   "Company Admin": "Administrador de empresa",

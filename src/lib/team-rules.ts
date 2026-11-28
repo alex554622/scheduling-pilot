@@ -58,18 +58,13 @@ export type TeamRules = PositionRules;
 /** @deprecated Rules are per position now. */
 export type TeamRuleKey = PositionRuleKey;
 
-/** The company's App rules with one position's laid over them. */
-export type EffectiveRules = AppRules & {
-  auto_meal_minutes: number;
-  auto_meal_after_hours: number;
-  schedule_overtime: boolean;
-  schedule_ot_threshold_minutes: number;
-};
+/** The company's Company rules with one position's laid over them. */
+export type EffectiveRules = AppRules;
 
-/** The automatic meal break is a position rule only: the company default is off. */
+/** The company default for the automatic meal break, off unless Company rules turn it on. */
 export const DEFAULT_AUTO_MEAL = { auto_meal_minutes: 0, auto_meal_after_hours: 6 };
 
-/** Schedule-based overtime is a position rule only: off unless a position turns it on. */
+/** The company default for schedule-based overtime: off unless Company rules turn it on. */
 export const DEFAULT_SCHEDULE_OT = { schedule_overtime: false, schedule_ot_threshold_minutes: 30 };
 
 export function mergeRules(company: AppRules, position?: PositionRules | null): EffectiveRules {

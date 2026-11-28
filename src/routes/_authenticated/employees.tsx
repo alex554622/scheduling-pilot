@@ -1991,7 +1991,7 @@ function EditMemberDialog({
                       ? t("On the timecard list, but not on the schedule.")
                       : visibility === "everywhere"
                         ? t("On the schedule and the timecards, even if they are an admin.")
-                        : t("Employees show everywhere. Admins follow “Hide admins from the rosters” in App rules.")}
+                        : t("Employees show everywhere. Admins follow “Hide admins from the rosters” in Company rules.")}
             </p>
           </div>
 

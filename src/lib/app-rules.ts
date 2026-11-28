@@ -84,7 +84,94 @@ export type AppRules = {
   allow_kiosk: boolean;
   /** An admin or supervisor changing someone's punches must give a reason. */
   require_edit_note: boolean;
+  /** Minutes taken off a long enough shift as an unpaid meal break. 0 = off. */
+  auto_meal_minutes: number;
+  /** Only shifts at least this many hours long get the automatic meal break. */
+  auto_meal_after_hours: number;
+  /**
+   * Overtime is time worked outside the published schedule, instead of the
+   * hours-a-day and hours-a-week rules. See `@/lib/schedule-overtime`.
+   */
+  schedule_overtime: boolean;
+  /** Time outside the schedule shorter than this stays regular. */
+  schedule_ot_threshold_minutes: number;
+  /** 30- and 60-minute breaks stay in the hours, like the 10. */
+  paid_meal_breaks: boolean;
+  /** Mark hours worked inside a time window on the card ("Night differential"). */
+  diff_enabled: boolean;
+  diff_label: string;
+  /** "22:00" — wall-clock time the window opens. */
+  diff_start: string;
+  /** When it closes. Earlier than the start means it runs past midnight. */
+  diff_end: string;
+  /**
+   * The Company rules a supervisor may change, by key. An admin picks them by
+   * group (`RULE_GROUPS`) under "What supervisors can do"; empty = none.
+   * Enforced by save_company_rules().
+   */
+  supervisor_rule_keys: string[];
 };
+
+/**
+ * The Company rules in the groups an admin can let supervisors change. The
+ * switches about supervisors themselves are never in one: only an admin sets
+ * what a supervisor may do.
+ */
+export const RULE_GROUPS: { id: string; label: string; keys: (keyof AppRules)[] }[] = [
+  {
+    id: "overtime",
+    label: "Overtime",
+    keys: [
+      "daily_overtime_hours",
+      "daily_double_time_hours",
+      "overtime_threshold_hours",
+      "schedule_overtime",
+      "schedule_ot_threshold_minutes",
+    ],
+  },
+  { id: "rounding", label: "Punch rounding and workday start", keys: ["punch_round_minutes", "workday_start_hour"] },
+  { id: "edit_note", label: "Require a note when someone edits time", keys: ["require_edit_note"] },
+  {
+    id: "clock_in",
+    label: "Clock-in location, GPS, shared clock-in and limits",
+    keys: ["require_geofence", "require_gps", "allow_kiosk", "early_clock_in_minutes", "auto_clockout_hours"],
+  },
+  {
+    id: "breaks",
+    label: "Breaks and break reminders",
+    keys: [
+      "allow_break_10",
+      "allow_break_30",
+      "allow_break_60",
+      "cap_break_to_length",
+      "break_reminder_hours",
+      "lunch_reminder_hours",
+    ],
+  },
+  { id: "meal", label: "Automatic meal break", keys: ["auto_meal_minutes", "auto_meal_after_hours"] },
+  {
+    id: "pay",
+    label: "Paid meal breaks and shift differential",
+    keys: ["paid_meal_breaks", "diff_enabled", "diff_label", "diff_start", "diff_end"],
+  },
+  { id: "lateness", label: "Schedule and time cards (late marks)", keys: ["schedule_lateness", "late_grace_minutes"] },
+  {
+    id: "scheduling",
+    label: "Scheduling options",
+    keys: [
+      "schedule_menu",
+      "week_start_day",
+      "schedule_advance_notice_hours",
+      "allow_shift_trades",
+      "allow_time_off_requests",
+    ],
+  },
+  {
+    id: "visibility",
+    label: "What employees see",
+    keys: ["hide_admins_from_staff", "staff_see_coworkers", "departments_separate"],
+  },
+];
 
 export const DEFAULT_APP_RULES: AppRules = {
   overtime_threshold_hours: 40,
@@ -119,6 +206,16 @@ export const DEFAULT_APP_RULES: AppRules = {
   require_gps: false,
   allow_kiosk: true,
   require_edit_note: false,
+  auto_meal_minutes: 0,
+  auto_meal_after_hours: 6,
+  schedule_overtime: false,
+  schedule_ot_threshold_minutes: 30,
+  paid_meal_breaks: false,
+  diff_enabled: false,
+  diff_label: "Night differential",
+  diff_start: "22:00",
+  diff_end: "06:00",
+  supervisor_rule_keys: [],
 };
 
 export function useAppRules() {

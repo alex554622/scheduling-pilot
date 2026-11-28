@@ -634,7 +634,7 @@ function PositionsTab({ companyId }: { companyId: string }) {
   return (
     <Panel
       title={t("Positions")}
-      subtitle={t("What people do, picked from Edit member. A position belongs to one or more departments; pay rules for positions are under App rules.")}
+      subtitle={t("What people do, picked from Edit member. A position belongs to one or more departments; pay rules for positions are under Company rules.")}
       action={<Button size="sm" onClick={() => { setErr(null); setCreating(true); }}><Plus className="mr-2 h-4 w-4" />{t("Add position")}</Button>}
     >
       {q.isLoading ? <EmptyState>{t("Loading…")}</EmptyState>

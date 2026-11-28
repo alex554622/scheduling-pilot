@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { useAppRules } from "@/lib/app-rules";
 import { rulesForPerson, type AssignedPosition, type PositionPayRules } from "@/lib/pay-rules";
 
 export const PAY_RULES_KEY = "position-pay-rules";
@@ -66,10 +67,29 @@ export function usePayRulesByMember() {
     },
   });
   const byPerson = assignedQ.data;
+  // Company rules can turn paid meals or a differential on for everyone; a
+  // position with pay rules of its own still decides for its people.
+  const companyRules = useAppRules();
+  const companyPay = useMemo<PositionPayRules | null>(
+    () =>
+      companyRules.paid_meal_breaks || companyRules.diff_enabled
+        ? {
+            id: "",
+            name: "",
+            paid_meal_breaks: companyRules.paid_meal_breaks,
+            diff_enabled: companyRules.diff_enabled,
+            diff_label: companyRules.diff_label || "Night differential",
+            diff_start: companyRules.diff_start,
+            diff_end: companyRules.diff_end,
+          }
+        : null,
+    [companyRules],
+  );
   return useCallback(
     (userId: string | undefined | null) =>
-      userId && byPerson ? rulesForPerson(byPerson.get(userId) ?? [], positions) : null,
-    [byPerson, positions],
+      (userId && byPerson ? rulesForPerson(byPerson.get(userId) ?? [], positions) : null) ??
+      companyPay,
+    [byPerson, positions, companyPay],
   );
 }
 

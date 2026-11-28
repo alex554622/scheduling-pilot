@@ -126,7 +126,7 @@ export const time: Record<string, string> = {
   "Clock OUT": "Registrar SALIDA",
   "Start a break — choose length (10-min is paid; 30 & 60-min are unpaid):": "Inicia un descanso — elige la duración (el de 10 min es pagado; los de 30 y 60 min no).",
   "{n}m": "{n} min",
-  "Breaks are disabled by your company's App rules.": "Tu empresa desactivó los descansos en las reglas de la app.",
+  "Breaks are disabled by your company's Company rules.": "Tu empresa desactivó los descansos en las reglas de la empresa.",
   "End break": "Terminar descanso",
   "Your {n}-minute break has to run its full time. You can end it in {time} — only an admin can end it sooner.": "Tu descanso de {n} minutos debe cumplir su duración completa. Podrás terminarlo en {time}; solo un administrador puede terminarlo antes.",
   "You're on break. End your break before clocking out.": "Estás en descanso. Termina tu descanso antes de registrar la salida.",

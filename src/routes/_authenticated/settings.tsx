@@ -73,7 +73,7 @@ export const Route = createFileRoute("/_authenticated/settings")({
 });
 
 /**
- * Settings, with Organization and App rules as further tabs for admins. Each is
+ * Settings, with Organization and Company rules as further tabs for admins (and Company rules for supervisors). Each is
  * its own component, unchanged from when it was a page of its own; this only
  * decides which one is on screen.
  */
@@ -86,12 +86,14 @@ function SettingsPage() {
   // Organization is a plan feature, as it was when it had its own menu item.
   const { capabilities } = useCapabilities();
   const hasOrg = capabilities.org_structure;
-  // Position rules are admins' only; supervisors never set rules.
+  // Position rules and Organization are admins' only. Supervisors get Company
+  // rules too, where they change what an admin has opened to them.
+  const isSupervisor = !isAdmin && primaryRole === "supervisor";
+  const allowedTab = (key: string) =>
+    isAdmin || key === "account" || key === "companies" || (isSupervisor && key === "rules");
   const asked = tab === "teams" ? "positions" : tab;
   const current =
-    !asked || (!isAdmin && asked !== "companies") || (asked === "organization" && !hasOrg)
-      ? "account"
-      : asked;
+    !asked || !allowedTab(asked) || (asked === "organization" && !hasOrg) ? "account" : asked;
 
   if (loading) return <div className="text-sm text-muted-foreground">{t("Loading…")}</div>;
 
@@ -104,14 +106,11 @@ function SettingsPage() {
               ["account", t("My account")],
               ["companies", t("My companies")],
               ["organization", t("Organization")],
-              ["rules", t("App rules")],
+              ["rules", t("Company rules")],
               ["positions", t("Employee position rules")],
             ] as const
           )
-            .filter(
-              ([key]) =>
-                isAdmin || key === "account" || key === "companies",
-            )
+            .filter(([key]) => allowedTab(key))
             .filter(([key]) => key !== "organization" || hasOrg)
             .map(([key, label]) => {
             const active = key === current;

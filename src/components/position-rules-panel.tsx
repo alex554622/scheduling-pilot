@@ -297,7 +297,7 @@ export function PositionRulesPanel() {
         <h2 className="text-2xl font-semibold text-foreground">{t("Employee position rules")}</h2>
         <p className="text-sm text-muted-foreground">
           {t(
-            "Employment rules for one position. Everyone with the position follows them, whatever their department. Anything left on the company setting follows the App rules.",
+            "Employment rules for one position. Everyone with the position follows them, whatever their department. Anything left on the company setting follows the Company rules.",
           )}
         </p>
       </div>
