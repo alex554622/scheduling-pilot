@@ -25,6 +25,7 @@ import {
   ChevronRight,
   CalendarOff,
   CalendarClock,
+  Coffee,
   CalendarX,
   Clock,
   Download,
@@ -196,6 +197,16 @@ function fmtTime(s: string, roundMin = 0) {
     minute: "2-digit",
   });
 }
+/** One punched break on a shift: when it started and ended, and whether it was paid. */
+type BreakSpan = { startAt: string; endAt: string; paid: boolean };
+
+/** "12:00 PM – 12:30 PM" for each break of one kind, the way the schedule line reads. */
+function breakTimes(spans: BreakSpan[], paid: boolean, roundMin = 0): string[] {
+  return spans
+    .filter((b) => b.paid === paid)
+    .map((b) => `${fmtTime(b.startAt, roundMin)} – ${fmtTime(b.endAt, roundMin)}`);
+}
+
 /** 6.00, 29.90 — decimal hours, the unit payroll actually takes. */
 function fmtDecimal(ms: number) {
   return (ms / 3600000).toFixed(2);
@@ -999,6 +1010,8 @@ function TimecardsPage() {
       ruleMealMs: number;
       /** Schedule-based overtime in this shift; 0 unless the position counts it that way. */
       overtimeMs: number;
+      /** Each punched break's start and end, as the card prints them. */
+      breakSpans: BreakSpan[];
     };
     const rows: {
       date: Date;
@@ -1044,6 +1057,7 @@ function TimecardsPage() {
       let mealPunched = false;
       // Unpaid breaks as charged, for taking them out of the differential.
       let currentBreaks: { startMs: number; ms: number }[] = [];
+      let currentSpans: BreakSpan[] = [];
       const openPair = (i: Punch, o?: Punch, diffMs = 0, auto = 0, ruleMeal = 0): Pair => ({
         in: i,
         out: o,
@@ -1055,6 +1069,7 @@ function TimecardsPage() {
         autoMealMs: auto,
         ruleMealMs: ruleMeal,
         overtimeMs: 0,
+        breakSpans: currentSpans,
       });
       for (const p of counted) {
         if (p.kind === "in") {
@@ -1065,6 +1080,7 @@ function TimecardsPage() {
           currentShort = 0;
           currentOver = 0;
           currentBreaks = [];
+          currentSpans = [];
           openBreak = null;
           mealPunched = false;
         } else if (p.kind === "out") {
@@ -1097,6 +1113,7 @@ function TimecardsPage() {
             dayDiff += diff;
             dayMeal += auto;
             currentBreaks = [];
+            currentSpans = [];
             dayUnpaidMs += currentUnpaid;
             dayPaidMs += currentPaid;
             dayShort += currentShort;
@@ -1129,6 +1146,7 @@ function TimecardsPage() {
             }
             if (read.incomplete) currentShort += 1;
             currentOver += read.overMs;
+            currentSpans.push({ startAt: openBreak.at, endAt: p.at, paid: read.paid });
             openBreak = null;
           }
         }
@@ -1345,6 +1363,12 @@ function TimecardsPage() {
         unpaid:
           p.unpaidBreakMs + p.autoMealMs > 0 ? fmtHours(p.unpaidBreakMs + p.autoMealMs) : "—",
         paid: p.paidBreakMs > 0 ? fmtHours(p.paidBreakMs) : "—",
+        unpaidTimes: detailed
+          ? breakTimes(p.breakSpans, false, cardRules.punch_round_minutes).join("\n") || undefined
+          : undefined,
+        paidTimes: detailed
+          ? breakTimes(p.breakSpans, true, cardRules.punch_round_minutes).join("\n") || undefined
+          : undefined,
         hours: i === 0 ? fmtHours(r.totalMs) : "",
         notes: [
           i === 0 && off ? absenceLabel(off) : null,
@@ -1496,6 +1520,10 @@ function TimecardsPage() {
         outAt: p.out?.at ?? null,
         unpaidBreakMs: p.unpaidBreakMs + p.autoMealMs,
         paidBreakMs: p.paidBreakMs,
+        unpaidBreakTimes: detailed
+          ? breakTimes(p.breakSpans, false, cardRules.punch_round_minutes)
+          : [],
+        paidBreakTimes: detailed ? breakTimes(p.breakSpans, true, cardRules.punch_round_minutes) : [],
         offSite: isManager && (!p.in.within_geofence || (!!p.out && !p.out.within_geofence)),
         late: lateText(p.in.id),
         diff: diffRule && p.diffMs > 0 ? `${diffRule.diff_label} ${fmtHours(p.diffMs)}` : null,
@@ -2386,6 +2414,22 @@ function TimecardsPage() {
                           )}
                         </div>
                       )}
+                      {/* The detailed card says when each break was punched,
+                        small under its minutes, the way the schedule sits under the date. */}
+                      {detailed &&
+                        r.pairs
+                          .flatMap((p) => p.breakSpans)
+                          .map((b) => (
+                            <div
+                              key={b.startAt}
+                              className="text-[10px] font-normal text-muted-foreground"
+                            >
+                              <Coffee className="mr-0.5 inline h-2.5 w-2.5 align-[-1px]" />
+                              {fmtTime(b.startAt, cardRules.punch_round_minutes)} –{" "}
+                              {fmtTime(b.endAt, cardRules.punch_round_minutes)}{" "}
+                              {b.paid ? t("paid") : t("unpaid")}
+                            </div>
+                          ))}
                       {r.autoMealMs > 0 && (
                         <div className="text-[10px] font-normal text-muted-foreground">
                           {t("auto meal")} {fmtHours(r.autoMealMs)}

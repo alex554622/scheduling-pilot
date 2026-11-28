@@ -316,6 +316,9 @@ export interface TimecardPdfRow {
   clockOut: string;
   unpaid: string;
   paid: string;
+  /** Each break's "12:00 PM – 12:30 PM", one per line, printed small under the minutes; detailed card only. */
+  unpaidTimes?: string;
+  paidTimes?: string;
   hours: string;
   notes: string;
   /** A week's subtotal line on the detailed card, ruled off from the days. */
@@ -372,6 +375,11 @@ export async function downloadTimecardPdf(data: TimecardPdfData): Promise<void> 
     fontSize: 8.5,
     margin: [3, 5, 3, 5] as [number, number, number, number],
   });
+  /** A break's minutes with its punched times small underneath, like the schedule under a date. */
+  const withTimes = (c: ReturnType<typeof cell>, minutes: string, times?: string) =>
+    times
+      ? { ...c, text: [{ text: minutes }, { text: `\n${times}`, fontSize: 6.5, color: MUTED }] }
+      : c;
   const head = (text: string, align: "left" | "center" | "right" = "center") => ({
     text: text.toUpperCase(),
     alignment: align,
@@ -483,8 +491,8 @@ export async function downloadTimecardPdf(data: TimecardPdfData): Promise<void> 
                       : { ...cell(r.date, "left"), bold: !!r.date },
                     cell(r.clockIn),
                     cell(r.clockOut),
-                    cell(r.unpaid),
-                    cell(r.paid),
+                    withTimes(cell(r.unpaid), r.unpaid, r.unpaidTimes),
+                    withTimes(cell(r.paid), r.paid, r.paidTimes),
                     cell(r.hours, "right"),
                     { ...cell(r.notes, "left"), color: MUTED },
                   ],

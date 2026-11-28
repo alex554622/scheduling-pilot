@@ -13,6 +13,9 @@ export interface PrintablePair {
   outAt: string | null;
   unpaidBreakMs: number;
   paidBreakMs: number;
+  /** "12:00 PM – 12:30 PM" per punched break, printed small under the minutes; detailed card only. */
+  unpaidBreakTimes?: string[];
+  paidBreakTimes?: string[];
   offSite: boolean;
   /** "Late 12m" when the clock-in came after the scheduled start; otherwise null. */
   late?: string | null;
@@ -239,8 +242,14 @@ export function PrintableTimecard({
                   </Td>
                   <Td>{formatTime(pair.inAt)}</Td>
                   <Td>{pair.outAt ? formatTime(pair.outAt) : "—"}</Td>
-                  <Td>{pair.unpaidBreakMs > 0 ? formatHours(pair.unpaidBreakMs) : "—"}</Td>
-                  <Td>{pair.paidBreakMs > 0 ? formatHours(pair.paidBreakMs) : "—"}</Td>
+                  <Td>
+                    {pair.unpaidBreakMs > 0 ? formatHours(pair.unpaidBreakMs) : "—"}
+                    {pair.unpaidBreakTimes?.map((s) => <ScheduledLine key={s} text={s} />)}
+                  </Td>
+                  <Td>
+                    {pair.paidBreakMs > 0 ? formatHours(pair.paidBreakMs) : "—"}
+                    {pair.paidBreakTimes?.map((s) => <ScheduledLine key={s} text={s} />)}
+                  </Td>
                   {/* The day's hours sit on the date's own line. On the second
                     shift of a split day it would read as that shift's length. */}
                   <Td className="text-right">{i === 0 ? formatHours(day.totalMs) : ""}</Td>
