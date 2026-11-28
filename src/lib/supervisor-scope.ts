@@ -87,6 +87,8 @@ export function useManagedScope() {
       managesDepartment,
       /** Supervisors may fix punches and notes (company rule, on unless turned off). */
       canEditTimecards: !isSupervisor || rules.supervisors_edit_timecards,
+      /** Supervisors may change shifts on the schedule (company rule, on unless turned off). */
+      canEditSchedule: !isSupervisor || rules.supervisors_edit_schedule,
       /** Supervisors may record absences (company rule). Requests always go to them. */
       canApproveTimeOff: !isSupervisor || rules.supervisors_approve_time_off,
     }),

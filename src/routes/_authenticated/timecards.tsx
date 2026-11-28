@@ -2297,6 +2297,8 @@ function TimecardsPage() {
                           {p.out ? (
                             <span className="rounded bg-blue-100 dark:bg-blue-500/15 px-1.5 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-300">
                               {t("OUT")} {fmtTime(p.out.at, cardRules.punch_round_minutes)}
+                              {/* Set ahead by a manager: still on the clock until then. */}
+                              {new Date(p.out.at).getTime() > Date.now() && ` · ${t("scheduled")}`}
                             </span>
                           ) : (
                             <span className="rounded bg-amber-100 dark:bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">

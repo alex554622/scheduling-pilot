@@ -142,11 +142,7 @@ if (now.getHours() >= 1 && now.getHours() <= 22) {
     [{ key: "a", inTime: hhmm(new Date(now.getTime() - HOUR)), outTime: hhmm(new Date(now.getTime() + HOUR)), breaks: [] }],
     now,
   ).get("a");
-  eq(
-    "a clock-out still ahead says to clear it",
-    ahead?.length === 1 && ahead[0].startsWith("Clock-out at ") && ahead[0].endsWith("clear the clock-out."),
-    true,
-  );
+  eq("a clock-out still ahead is a shift that ends then", ahead, undefined);
   eq(
     "an open shift that started an hour ago is fine",
     validateDay([{ key: "a", inTime: hhmm(new Date(now.getTime() - HOUR)), outTime: "", breaks: [] }], now).get("a"),

@@ -72,6 +72,8 @@ export function useBreakReminder(): void {
         .from("time_punches")
         .select("id, kind, at, break_minutes")
         .eq("user_id", user!.id)
+        // Not a clock-out a manager set for later: it hasn't happened yet.
+        .lte("at", new Date().toISOString())
         .order("at", { ascending: false })
         .limit(1)
         .maybeSingle();

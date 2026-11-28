@@ -185,6 +185,7 @@ export function translateRuleMessage(msg: string | undefined | null): string | u
     "Only an admin can remove time off that has been approved.",
     "Answer this request with Approve or Deny on the Time off page.",
     "A punch can't be in the future. Check the date and time.",
+    "A clock-out can be set at most 24 hours ahead. Check the date and time.",
   ]) {
     if (msg.includes(known)) return translate(known);
   }

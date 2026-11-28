@@ -71,6 +71,7 @@ async function punchSavedSince(
         .from("time_punches")
         .select("id, kind")
         .eq("user_id", userId)
+        .lte("at", new Date().toISOString())
         .order("at", { ascending: false })
         .limit(1)
         .maybeSingle();
@@ -210,6 +211,9 @@ function TimeclockPage() {
           "id, kind, at, latitude, longitude, distance_m, within_geofence, break_minutes, location_id",
         )
         .eq("user_id", user!.id)
+        // Only what has happened: a clock-out a manager set for later keeps
+        // the person clocked in until its time comes.
+        .lte("at", new Date().toISOString())
         .order("at", { ascending: false })
         // Deep enough to always contain the open shift's clock-in, however many
         // breaks it has — the worked-time maths walks back to it. The list below

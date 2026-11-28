@@ -380,6 +380,7 @@ export const timecards: Record<string, string> = {
   "{kind} · awaiting approval": "{kind} · por aprobar",
   "Answer this request with Approve or Deny on the Time off page.": "Responde esta solicitud con Aprobar o Rechazar en la página de Tiempo libre.",
   "Payable": "A pagar",
+  "scheduled": "programada",
   "Regular": "Normal",
   "Overtime is time worked outside the published schedule: {n} min or more before the shift or after it. Days with no published shift are regular time.": "Las horas extra son el tiempo trabajado fuera del horario publicado: {n} min o más antes o después del turno. Los días sin turno publicado son tiempo normal.",
 };

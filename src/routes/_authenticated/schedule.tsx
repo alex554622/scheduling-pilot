@@ -454,10 +454,13 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   // Classic screens or the weekly grid — each person's own choice.
   const { layout, setLayout, saving: layoutSaving } = useScheduleLayout();
   const companyId = profile?.company_id;
-  const canEdit = role === "company_admin" || role === "supervisor";
   // A supervisor builds the schedule for their own departments only. The
   // database enforces it (shifts_manage); this keeps everyone else off the grid.
   const scope = useManagedScope();
+  // Admins always; supervisors while the company lets them ("Supervisors can
+  // edit the schedule", on unless an admin turns it off).
+  const canEdit =
+    role === "company_admin" || (role === "supervisor" && scope.canEditSchedule);
   /** Who gets the grid of everyone. An employee gets their own week instead. */
   const isBuilder = role !== "employee";
   // A supervisor can also look at every other department's schedule, read-only:

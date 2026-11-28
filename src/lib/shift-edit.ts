@@ -165,10 +165,14 @@ function firstFuture(r: ResolvedShift): string | null {
   const hit = punches.find(([t]) => t && t.getTime() > soon);
   if (!hit) return null;
   const vars = { punch: hit[1], time: when(hit[0]!, now), now: when(now, now) };
-  // Only the clock-out is ahead: the shift is probably still going.
-  return hit[0] === r.outAt
-    ? translate("{punch} at {time} hasn't happened yet (it's {now} now). If the shift is still going, clear the clock-out.", vars)
-    : translate("{punch} at {time} hasn't happened yet (it's {now} now). Check the date and time.", vars);
+  if (r.outAt && hit[0] === r.outAt) {
+    // Only the clock-out is ahead: a shift still going, ending at that time.
+    // The clocks read the person as clocked in until it comes. A day out is
+    // not a shift still going.
+    if (r.outAt.getTime() <= now.getTime() + 24 * 3_600_000) return null;
+    return translate("{punch} at {time} is more than 24 hours away (it's {now} now). Check the date and time.", vars);
+  }
+  return translate("{punch} at {time} hasn't happened yet (it's {now} now). Check the date and time.", vars);
 }
 
 /** Anything in the day that can't be saved, keyed by shift. Empty when it's all fine. */
@@ -183,8 +187,8 @@ export function validateDay(shifts: DraftShift[], day: Date): Map<string, string
   for (const r of resolved) {
     const k = r.shift.key;
     if (!r.inAt) add(k, translate("Enter a clock-in time."));
-    // A future punch would read as the person's latest one, so every clock
-    // would show them as out until that date. The database refuses it too.
+    // No clock-in or break in the future; the database refuses them too. A
+    // clock-out up to a day ahead is fine: it ends a shift still going.
     const future = firstFuture(r);
     if (future) add(k, future);
     if (r.inAt && r.outAt && r.outAt.getTime() === r.inAt.getTime()) {

@@ -313,7 +313,9 @@ function DashboardPage() {
       .visible(membersQ.data ?? [], (m) => m.id, "roster")
       .filter((m) => dueToday.has(m.id) || byUser.has(m.id));
     const list: Row[] = members.map((m) => {
-      const punches = byUser.get(m.id) ?? [];
+      // Only what has happened: a clock-out a manager set for later leaves them
+      // working until its time comes.
+      const punches = (byUser.get(m.id) ?? []).filter((p) => new Date(p.at).getTime() <= now);
       // Hours follow the rounding rule so this roster and the timecard agree.
       // The break reminders below keep the raw punches: how long someone has
       // really been on their feet is not a payroll question.

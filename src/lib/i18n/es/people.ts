@@ -438,6 +438,9 @@ export const people: Record<string, string> = {
   "Supervisors can edit timecards": "Los supervisores pueden editar tarjetas de tiempo",
   "On: a supervisor can fix missed or wrong punches and write notes on the cards of the people in their departments. Off: they can review the cards but not change them.":
     "Activado: un supervisor puede corregir marcajes olvidados o erróneos y escribir notas en las tarjetas de las personas de sus departamentos. Desactivado: puede revisar las tarjetas pero no cambiarlas.",
+  "Supervisors can edit the schedule": "Los supervisores pueden editar el horario",
+  "On: a supervisor can add, change and remove shifts for the people in their departments. Off: they can see the schedule but not change it.":
+    "Activado: un supervisor puede agregar, cambiar y quitar turnos de las personas de sus departamentos. Desactivado: puede ver el horario pero no cambiarlo.",
   "To make someone a supervisor, invite them as an employee, then change their role on the roster.":
     "Para hacer a alguien supervisor, invítalo como empleado y luego cambia su rol en la lista.",
   "Supervises: no departments yet": "Supervisa: aún sin departamentos",

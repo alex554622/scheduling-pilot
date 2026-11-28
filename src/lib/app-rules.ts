@@ -71,6 +71,8 @@ export type AppRules = {
   supervisors_approve_time_off: boolean;
   /** Supervisors may fix their people's punches and write notes on their cards. */
   supervisors_edit_timecards: boolean;
+  /** Supervisors may add, change and remove shifts for their departments. */
+  supervisors_edit_schedule: boolean;
   /**
    * How many minutes before a published shift (that day) someone may clock in.
    * null = any time. Enforced by clock_punch and kiosk_punch.
@@ -112,6 +114,7 @@ export const DEFAULT_APP_RULES: AppRules = {
   late_grace_minutes: 5,
   supervisors_approve_time_off: true,
   supervisors_edit_timecards: true,
+  supervisors_edit_schedule: true,
   early_clock_in_minutes: null,
   require_gps: false,
   allow_kiosk: true,

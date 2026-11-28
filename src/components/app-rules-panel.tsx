@@ -535,6 +535,12 @@ export function AppRulesPanel() {
               checked={rules.supervisors_edit_timecards}
               onChange={(v) => set("supervisors_edit_timecards", v)}
             />
+            <ToggleRow
+              label="Supervisors can edit the schedule"
+              description="On: a supervisor can add, change and remove shifts for the people in their departments. Off: they can see the schedule but not change it."
+              checked={rules.supervisors_edit_schedule}
+              onChange={(v) => set("supervisors_edit_schedule", v)}
+            />
           </section>
 
           {err && (
