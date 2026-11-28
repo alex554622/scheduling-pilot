@@ -1301,6 +1301,7 @@ export type Database = {
           name: string
           position_id: string | null
           required_headcount: number
+          sort_order: number | null
           start_time: string
         }
         Insert: {
@@ -1315,6 +1316,7 @@ export type Database = {
           name: string
           position_id?: string | null
           required_headcount?: number
+          sort_order?: number | null
           start_time: string
         }
         Update: {
@@ -1329,6 +1331,7 @@ export type Database = {
           name?: string
           position_id?: string | null
           required_headcount?: number
+          sort_order?: number | null
           start_time?: string
         }
         Relationships: [

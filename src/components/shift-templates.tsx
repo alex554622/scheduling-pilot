@@ -84,6 +84,9 @@ export function ShiftTemplatesBar({
         .from("shift_templates")
         .select("id, name, start_time, end_time, break_minutes, position_id, color")
         .eq("company_id", companyId)
+        // A company's set-up order first (sort_order), then anything made
+        // here, by start time.
+        .order("sort_order", { ascending: true, nullsFirst: false })
         .order("start_time");
       if (error) throw error;
       return (data ?? []) as TemplateRow[];
