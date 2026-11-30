@@ -170,6 +170,27 @@ export function usePayCodeChange(companyId: string | null | undefined) {
   });
 }
 
+export type HourSplit = { regularMs: number; overtimeMs: number; doubleTimeMs: number };
+
+/**
+ * The split with the hours worked on pay-coded days taken out, so Regular is
+ * only what was worked with no pay type. Coded hours come out of regular
+ * first, then overtime, then double time. The total worked is not touched:
+ * every hour still counts, under its code instead of as regular.
+ */
+export function withoutCodedHours(split: HourSplit, codedMs: number): HourSplit {
+  let left = Math.max(0, codedMs);
+  const take = (ms: number) => {
+    const n = Math.min(ms, left);
+    left -= n;
+    return ms - n;
+  };
+  const regularMs = take(split.regularMs);
+  const overtimeMs = take(split.overtimeMs);
+  const doubleTimeMs = take(split.doubleTimeMs);
+  return { regularMs, overtimeMs, doubleTimeMs };
+}
+
 /** Each code's hours over the notes given, in the order the codes first appear. */
 export function payCodeTotals(
   notes: { kind: string; pay_code?: string | null; hours: number | null }[],

@@ -82,7 +82,12 @@ import {
   type SimplePunch,
 } from "@/lib/timecard-totals";
 import { fromDayString, toDayString } from "@/lib/day-string";
-import { payCodeTotals, usePayCodes } from "@/lib/pay-codes";
+import {
+  payCodeTotals,
+  usePayCodes,
+  withoutCodedHours,
+  type PayCodeLists,
+} from "@/lib/pay-codes";
 import { PayCodesDialog } from "@/components/pay-codes-dialog";
 import { localeTag, useT } from "@/lib/i18n";
 
@@ -178,11 +183,12 @@ type TimecardNote = {
   pay_code?: string | null;
 };
 
+/** A day's pay type on the card; `hours` is set only for a day with no punches. */
+type DayCode = { id: string; day: string; pay_code: string; hours: number | null };
+
 /** What goes in the Notes section at the foot of the card (not a day comment). */
 type PeriodNoteKind = "note" | "ot_slip" | "pay_code";
 const NOTE_KIND_LABEL: Record<string, string> = { note: "Note", ot_slip: "OT slip" };
-/** The Type dropdown's value for a pay code: this prefix and the code. */
-const PAY_CODE_PREFIX = "pay_code:";
 
 function startOfWeek(d: Date, weekStartDay = 1) {
   const x = new Date(d);
@@ -292,11 +298,8 @@ function TimecardsPage() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [noteDay, setNoteDay] = useState("");
   const [noteText, setNoteText] = useState("");
-  // "note", "ot_slip", or PAY_CODE_PREFIX + a code from `@/lib/pay-codes`.
-  const [noteKind, setNoteKind] = useState<string>("note");
-  const notePayCode = noteKind.startsWith(PAY_CODE_PREFIX)
-    ? noteKind.slice(PAY_CODE_PREFIX.length)
-    : null;
+  // Pay codes go on each day's line now; the Notes form writes notes and OT slips.
+  const [noteKind, setNoteKind] = useState<"note" | "ot_slip">("note");
   const [noteHours, setNoteHours] = useState("");
   // The day-comment window keeps its own text, apart from the Notes form.
   const [commentText, setCommentText] = useState("");
@@ -654,6 +657,71 @@ function TimecardsPage() {
     },
   });
   const allNotes = notesQ.data;
+
+  // Each day's pay type: the code its hours count under. A missing table
+  // (20261220120000_timecard_day_pay_codes.sql not applied yet) reads as no
+  // codes, and `dayCodesMissing` says why the picker can't save.
+  const dayCodesQ = useQuery({
+    queryKey: ["timecard-day-codes", targetUserId, periodFirstDay, periodLastDay],
+    enabled: !!targetUserId,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("timecard_day_codes" as never)
+        .select("id, day, pay_code, hours")
+        .eq("user_id", targetUserId!)
+        .gte("day", periodFirstDay)
+        .lte("day", periodLastDay);
+      if (error) {
+        if (/timecard_day_codes|schema cache/i.test(error.message)) return null;
+        throw error;
+      }
+      return (data ?? []) as unknown as DayCode[];
+    },
+  });
+  const dayCodesMissing = dayCodesQ.data === null;
+  const dayCodes = useMemo(
+    () => new Map((dayCodesQ.data ?? []).map((c) => [c.day, c])),
+    [dayCodesQ.data],
+  );
+  const [dayCodeErr, setDayCodeErr] = useState<string | null>(null);
+  /** Pick, change or clear a day's pay type; `hours` only for a day with no punches. */
+  const setDayCode = useMutation({
+    mutationFn: async (v: { day: string; code: string | null; hours?: number | null }) => {
+      if (!targetUserId || !cardCompanyId) throw new Error(t("Pick an employee first."));
+      const table = supabase.from("timecard_day_codes" as never);
+      if (!v.code) {
+        const { error } = await table.delete().eq("user_id", targetUserId).eq("day", v.day);
+        if (error) throw error;
+        return;
+      }
+      const { error } = await table.upsert(
+        {
+          company_id: cardCompanyId,
+          user_id: targetUserId,
+          day: v.day,
+          pay_code: v.code,
+          hours: v.hours ?? null,
+          set_by: user?.id ?? null,
+          updated_at: new Date().toISOString(),
+        } as never,
+        { onConflict: "user_id,day" },
+      );
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      setDayCodeErr(null);
+      void qc.invalidateQueries({ queryKey: ["timecard-day-codes"] });
+    },
+    onError: (e: Error) =>
+      setDayCodeErr(
+        /timecard_day_codes|schema cache/i.test(e.message)
+          ? t(
+              "Day pay types aren't set up on the server yet. Ask your administrator to apply the timecard day pay codes update.",
+            )
+          : e.message,
+      ),
+  });
   /** The Notes section at the foot of the card: period notes and OT slips. */
   const notes = useMemo(() => (allNotes ?? []).filter((n) => n.kind !== "day"), [allNotes]);
   /**
@@ -674,12 +742,6 @@ function TimecardsPage() {
     n.hours != null ? `${Number(n.hours).toFixed(2)} ${t("hrs")}` : "";
   /** A pay code's note text, when it says more than the code it was filed under. */
   const noteBody = (n: TimecardNote) => (n.kind === "pay_code" && n.note === n.pay_code ? "" : n.note);
-  /** Hours per pay code over the period, for the foot of the Notes section. */
-  const codeTotals = useMemo(() => payCodeTotals(notes), [notes]);
-  const codeTotalsText = codeTotals.map((c) => ({
-    code: c.code,
-    hours: `${c.hours.toFixed(2)} ${t("hrs")}`,
-  }));
   /** Comment text as it reads on the card's Notes column. */
   const quoted = (n: TimecardNote) => `“${n.note}”`;
   // The day whose comments window is open.
@@ -911,6 +973,33 @@ function TimecardsPage() {
     [mealAdj],
   );
 
+  // Everyone's day pay types in the period, so the roster's Regular column
+  // leaves coded days out the way each card does. No table yet: no codes.
+  const allDayCodesQ = useQuery({
+    queryKey: ["timecard-day-codes", "all", periodFirstDay, periodLastDay],
+    enabled: viewingAll,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("timecard_day_codes" as never)
+        .select("user_id, day")
+        .gte("day", periodFirstDay)
+        .lte("day", periodLastDay);
+      if (error) return [];
+      return (data ?? []) as unknown as { user_id: string; day: string }[];
+    },
+  });
+  /** Each person's pay-coded days, as "YYYY-MM-DD". */
+  const codedDaysBy = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    for (const c of allDayCodesQ.data ?? []) {
+      const set = m.get(c.user_id) ?? new Set<string>();
+      set.add(c.day);
+      m.set(c.user_id, set);
+    }
+    return m;
+  }, [allDayCodesQ.data]);
+
   /** One line per person: their days, breaks, hours and overtime split. */
   const everyone = useMemo(() => {
     if (!viewingAll) return [];
@@ -961,6 +1050,14 @@ function TimecardsPage() {
           const otMs = ot.reduce((n, x) => n + x, 0);
           split = splitBySchedule([tot.workedMs], [otMs]);
         }
+        // Hours on their pay-coded days count under the code, not as regular.
+        const coded = codedDaysBy.get(m.id);
+        if (coded?.size) {
+          const codedMs = tot.days
+            .filter((d) => coded.has(toDayString(d.date)))
+            .reduce((n, d) => n + d.workedMs, 0);
+          split = withoutCodedHours(split, codedMs);
+        }
         return {
           id: m.id,
           name: m.full_name || t("Unnamed"),
@@ -984,6 +1081,7 @@ function TimecardsPage() {
     t,
     rulesOf,
     mealOverride,
+    codedDaysBy,
   ]);
 
   /** Everyone's paid time per location, for the foot of the roster-wide table. */
@@ -1325,17 +1423,41 @@ function TimecardsPage() {
   /** The Notes form's day, kept inside the period on screen. */
   const noteFormDay =
     noteDay && noteDay >= periodFirstDay && noteDay <= periodLastDay ? noteDay : periodFirstDay;
+  /** Hours worked on each day of the card, by "YYYY-MM-DD". */
+  const workedByDay = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of grouped.rows) {
+      const k = toDayString(r.date);
+      m.set(k, (m.get(k) ?? 0) + r.totalMs);
+    }
+    return m;
+  }, [grouped.rows]);
+  /** The hours a day's pay type counts: what was worked, or what was typed for a day off. */
+  const dayCodeHours = (c: DayCode) =>
+    c.hours != null ? Number(c.hours) : (workedByDay.get(c.day) ?? 0) / 3_600_000;
   /**
-   * What a pay code starts at: the hours worked that day, as the card counts
-   * them ("8.00"), or empty for a day with nothing punched — a day off coded
-   * Bereavement or Sick needs its hours typed in.
+   * Hours per pay code over the period, for the foot of the card: every day's
+   * pay type, plus any pay-code notes filed before codes went on the day.
    */
-  function dayHoursText(day: string) {
-    const ms = grouped.rows
-      .filter((r) => toDayString(r.date) === day)
-      .reduce((n, r) => n + r.totalMs, 0);
-    return ms > 0 ? (Math.round((ms / 3_600_000) * 100) / 100).toFixed(2) : "";
-  }
+  const codeTotals = useMemo(() => {
+    const fromDays = [...dayCodes.values()].map((c) => ({
+      kind: "pay_code",
+      pay_code: c.pay_code,
+      hours: dayCodeHours(c),
+    }));
+    return payCodeTotals([...fromDays, ...notes]).filter((c) => c.hours > 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dayCodes, notes, workedByDay]);
+  /** A day's pay type as the printed line reads it: "Brevmnt=BV", or "Sick 8.00 hrs" on a day off. */
+  const dayCodeText = (day: Date): string | null => {
+    const c = dayCodes.get(toDayString(day));
+    if (!c) return null;
+    return c.hours != null ? `${c.pay_code} ${Number(c.hours).toFixed(2)} ${t("hrs")}` : c.pay_code;
+  };
+  const codeTotalsText = codeTotals.map((c) => ({
+    code: c.code,
+    hours: `${c.hours.toFixed(2)} ${t("hrs")}`,
+  }));
 
   /**
    * The period's regular / overtime / double-time split for this card: by the
@@ -1355,6 +1477,20 @@ function TimecardsPage() {
             period === "week",
           ),
     [grouped.rows, cardRules, period],
+  );
+  /**
+   * What the card reports as regular / overtime / double time: the split
+   * above less the hours worked on days with a pay type, which count under
+   * their code instead. Regular is only hours worked with no pay type; the
+   * total worked still counts every hour.
+   */
+  const codedWorkedMs = useMemo(
+    () => [...dayCodes.keys()].reduce((n, day) => n + (workedByDay.get(day) ?? 0), 0),
+    [dayCodes, workedByDay],
+  );
+  const paySplit = useMemo(
+    () => withoutCodedHours(periodSplit, codedWorkedMs),
+    [periodSplit, codedWorkedMs],
   );
   const cardOvertimeNote = cardRules.schedule_overtime
     ? scheduleOvertimeNote(cardRules.schedule_ot_threshold_minutes)
@@ -1435,6 +1571,7 @@ function TimecardsPage() {
             hours: "0h 00m",
             scheduled: scheduledByDay.get(toDayString(r.date)) ?? undefined,
             notes: [
+              dayCodeText(r.date),
               noPunchNote(r.date),
               ...(commentsByDay.get(toDayString(r.date)) ?? []).map(quoted),
             ]
@@ -1460,6 +1597,7 @@ function TimecardsPage() {
           : undefined,
         hours: i === 0 ? fmtHours(r.totalMs) : "",
         notes: [
+          i === 0 ? dayCodeText(r.date) : null,
           i === 0 && off ? absenceLabel(off) : null,
           mealNote(p),
           ...(i === 0 ? (commentsByDay.get(toDayString(r.date)) ?? []).map(quoted) : []),
@@ -1479,7 +1617,7 @@ function TimecardsPage() {
     };
     const rows = grouped.rows.flatMap((r, dayIndex) => [...dayRows(r), ...weekRow(dayIndex)]);
 
-    const { regularMs, overtimeMs, doubleTimeMs } = periodSplit;
+    const { regularMs, overtimeMs, doubleTimeMs } = paySplit;
     const lastDay = addDays(rangeEnd, -1);
 
     return {
@@ -1504,7 +1642,7 @@ function TimecardsPage() {
             }),
           }))
         : null,
-      codeTotals: detailed ? codeTotalsText : [],
+      codeTotals: codeTotalsText,
       rangeLabel: `${rangeStart.toLocaleDateString(localeTag(), { month: "long", day: "numeric", year: "numeric" })} – ${lastDay.toLocaleDateString(localeTag(), { month: "long", day: "numeric", year: "numeric" })}`,
       daysWorked: grouped.rows.filter((r) => r.pairs.length > 0).length,
       rows,
@@ -1604,7 +1742,11 @@ function TimecardsPage() {
       absence: absenceByDay.has(toDayString(r.date))
         ? absenceLabel(absenceByDay.get(toDayString(r.date))!)
         : null,
-      comments: (commentsByDay.get(toDayString(r.date)) ?? []).map(quoted),
+      // The day's pay type leads the line, then the supervisor's comments.
+      comments: [
+        ...(dayCodeText(r.date) ? [dayCodeText(r.date)!] : []),
+        ...(commentsByDay.get(toDayString(r.date)) ?? []).map(quoted),
+      ],
       emptyNote: r.pairs.length === 0 ? noPunchNote(r.date) : null,
       scheduled: scheduledByDay.get(toDayString(r.date)) ?? null,
       pairs: r.pairs.map((p) => ({
@@ -1627,7 +1769,7 @@ function TimecardsPage() {
       unpaidBreakMs: grouped.weekUnpaid,
       paidBreakMs: grouped.weekPaid,
     },
-    split: periodSplit,
+    split: paySplit,
     differential:
       diffRule && grouped.periodDiff > 0
         ? { label: diffRule.diff_label, ms: grouped.periodDiff }
@@ -2337,6 +2479,18 @@ function TimecardsPage() {
                   {canEditCard && " " + t("Use Edit on a day to add one.")}
                 </div>
               )}
+              {dayCodeErr && (
+                <p className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
+                  {dayCodeErr}
+                </p>
+              )}
+              {canEditCard && dayCodesMissing && (
+                <p className="border-b border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+                  {t(
+                    "Day pay types aren't set up on the server yet. Ask your administrator to apply the timecard day pay codes update.",
+                  )}
+                </p>
+              )}
               {grouped.rows.map((r, dayIndex) => (
                 <Fragment key={r.date.toISOString()}>
                   <div
@@ -2350,6 +2504,18 @@ function TimecardsPage() {
                           <span>{scheduledByDay.get(toDayString(r.date))}</span>
                         </div>
                       )}
+                      <DayPayType
+                        day={toDayString(r.date)}
+                        dateLabel={fmtDate(r.date)}
+                        code={dayCodes.get(toDayString(r.date)) ?? null}
+                        worked={r.totalMs > 0}
+                        lists={payCodes.lists}
+                        canEdit={canEditCard && !dayCodesMissing}
+                        busy={setDayCode.isPending}
+                        onChange={(code, hours) =>
+                          setDayCode.mutate({ day: toDayString(r.date), code, hours })
+                        }
+                      />
                     </div>
                     <div className="space-y-1">
                       {absenceByDay.has(toDayString(r.date)) && (
@@ -2491,7 +2657,16 @@ function TimecardsPage() {
                         </div>
                       )}
                       {fmtHours(r.totalMs)}
-                      {detailed && r.totalMs > 0 && <DaySplit row={r} rules={cardRules} />}
+                      {/* A coded day's hours are all that code's, not regular or overtime. */}
+                      {detailed &&
+                        r.totalMs > 0 &&
+                        (dayCodes.has(toDayString(r.date)) ? (
+                          <div className="mt-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                            {dayCodes.get(toDayString(r.date))!.pay_code} {fmtHours(r.totalMs)}
+                          </div>
+                        ) : (
+                          <DaySplit row={r} rules={cardRules} />
+                        ))}
                       {(r.unpaidBreakMs > 0 || r.paidBreakMs > 0) && (
                         <div className="text-[10px] font-normal text-muted-foreground">
                           {r.unpaidBreakMs > 0 && (
@@ -2604,7 +2779,7 @@ function TimecardsPage() {
                 </Fragment>
               ))}
               {(() => {
-                const split = periodSplit;
+                const split = paySplit;
                 const isOT = split.overtimeMs > 0 || split.doubleTimeMs > 0;
                 return (
                   <div className="grid grid-cols-[1fr_2fr_1fr] bg-muted/30 px-4 py-3 text-sm">
@@ -2627,6 +2802,15 @@ function TimecardsPage() {
                           {diffRule.diff_label} {fmtHours(grouped.periodDiff)}
                         </span>
                       )}
+                      {/* Hours on pay-coded days, out of regular and under their code. */}
+                      {codeTotalsText.map((c) => (
+                        <span
+                          key={c.code}
+                          className="ml-2 rounded bg-blue-100 px-1.5 py-0.5 font-medium text-blue-800 dark:bg-blue-500/15 dark:text-blue-200"
+                        >
+                          {c.code} {c.hours}
+                        </span>
+                      ))}
                     </div>
                     <div
                       className={`text-right font-semibold ${isOT ? "text-amber-700 dark:text-amber-300" : "text-foreground"}`}
@@ -2782,38 +2966,14 @@ function TimecardsPage() {
                     ))}
                   </ul>
                 )}
-                {/* Each code's hours added up over the period, for payroll. */}
-                {!notesQ.error && codeTotalsText.length > 0 && (
-                  <div className="border-t border-border bg-blue-50/50 px-4 py-3 dark:bg-blue-500/5">
-                    <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      {t("Pay code totals")}
-                    </p>
-                    <ul className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-                      {codeTotalsText.map((c) => (
-                        <li key={c.code} className="flex items-baseline justify-between gap-3">
-                          <span className="text-foreground">{c.code}</span>
-                          <span className="font-semibold tabular-nums text-foreground">{c.hours}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
                 {canEditCard && !notesQ.error && (
                   <form
                     className="space-y-2 border-t border-border bg-muted/20 px-4 py-3"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (notePayCode)
+                      if (noteText.trim())
                         addNote.mutate({
-                          kind: "pay_code",
-                          day: noteFormDay,
-                          text: noteText,
-                          hours: noteHours,
-                          payCode: notePayCode,
-                        });
-                      else if (noteText.trim())
-                        addNote.mutate({
-                          kind: noteKind as PeriodNoteKind,
+                          kind: noteKind,
                           day: noteDay,
                           text: noteText,
                           hours: noteHours,
@@ -2830,42 +2990,12 @@ function TimecardsPage() {
                           className="h-9 rounded-md border border-border bg-background px-2 text-sm"
                           value={noteKind}
                           onChange={(e) => {
-                            const next = e.target.value;
-                            // A code starts at what they worked that day; an OT
-                            // slip starts empty, as it always has.
-                            if (next.startsWith(PAY_CODE_PREFIX)) {
-                              if (!noteKind.startsWith(PAY_CODE_PREFIX))
-                                setNoteHours(dayHoursText(noteFormDay));
-                            } else setNoteHours("");
-                            setNoteKind(next);
+                            setNoteKind(e.target.value as "note" | "ot_slip");
+                            setNoteHours("");
                           }}
                         >
                           <option value="note">{t("Note")}</option>
                           <option value="ot_slip">{t("OT slip")}</option>
-                          {payCodes.lists.time_off.length > 0 && (
-                            <optgroup label={t("Time off")}>
-                              {payCodes.lists.time_off.map((c) => (
-                                <option key={c} value={PAY_CODE_PREFIX + c}>
-                                  {c}
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                          {payCodes.lists.pay_category.length > 0 && (
-                            <optgroup label={t("Pay categories")}>
-                              {payCodes.lists.pay_category.map((c) => (
-                                <option key={c} value={PAY_CODE_PREFIX + c}>
-                                  {c}
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                          {/* A code just removed stays picked until they change it. */}
-                          {notePayCode &&
-                            !payCodes.lists.time_off.includes(notePayCode) &&
-                            !payCodes.lists.pay_category.includes(notePayCode) && (
-                              <option value={noteKind}>{notePayCode}</option>
-                            )}
                         </select>
                       </div>
                       <div className="space-y-1">
@@ -2879,17 +3009,13 @@ function TimecardsPage() {
                           min={periodFirstDay}
                           max={periodLastDay}
                           value={noteFormDay}
-                          onChange={(e) => {
-                            setNoteDay(e.target.value);
-                            // A new day for a code: that day's hours.
-                            if (notePayCode) setNoteHours(dayHoursText(e.target.value));
-                          }}
+                          onChange={(e) => setNoteDay(e.target.value)}
                         />
                       </div>
-                      {(noteKind === "ot_slip" || notePayCode) && (
+                      {noteKind === "ot_slip" && (
                         <div className="space-y-1">
                           <Label htmlFor="timecard-note-hours" className="text-xs">
-                            {notePayCode ? t("Hours") : t("OT hours")}
+                            {t("OT hours")}
                           </Label>
                           <Input
                             id="timecard-note-hours"
@@ -2907,7 +3033,7 @@ function TimecardsPage() {
                       )}
                       <div className="min-w-[14rem] flex-1 space-y-1">
                         <Label htmlFor="timecard-note-text" className="text-xs">
-                          {notePayCode ? t("Note (optional)") : t("Note")}
+                          {t("Note")}
                         </Label>
                         <Textarea
                           id="timecard-note-text"
@@ -2916,9 +3042,7 @@ function TimecardsPage() {
                           placeholder={
                             noteKind === "ot_slip"
                               ? t("e.g. Approved by Sgt. Lopez — special event coverage")
-                              : notePayCode
-                                ? t("e.g. Approved by Lt. Garcia")
-                                : t("e.g. Training: annual conference, Nov 2–5")
+                              : t("e.g. Training: annual conference, Nov 2–5")
                           }
                           value={noteText}
                           onChange={(e) => setNoteText(e.target.value)}
@@ -2928,16 +3052,13 @@ function TimecardsPage() {
                         type="submit"
                         size="sm"
                         disabled={
-                          (notePayCode ? !(Number(noteHours) > 0) : !noteText.trim()) ||
-                          addNote.isPending
+                          !noteText.trim() || addNote.isPending
                         }
                       >
                         {addNote.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                         {noteKind === "ot_slip"
                           ? t("Add OT slip")
-                          : notePayCode
-                            ? t("Add code")
-                            : t("Add note")}
+                          : t("Add note")}
                       </Button>
                     </div>
                     {noteErr && <p className="text-xs text-destructive">{noteErr}</p>}
@@ -3310,6 +3431,118 @@ function WeekSubtotal({
       </div>
       <div className="text-right font-semibold text-foreground">{fmtHours(week.workedMs)}</div>
       {isManager && <div className="w-28" />}
+    </div>
+  );
+}
+
+/**
+ * A day's pay type, under its date: the code the day's hours count under.
+ * Admins and supervisors who can edit the card pick it; everyone else sees
+ * what was picked. A day with no punches has no worked hours, so picking a
+ * code there asks for the hours (a Bereavement or Sick day off).
+ */
+function DayPayType({
+  day,
+  dateLabel,
+  code,
+  worked,
+  lists,
+  canEdit,
+  busy,
+  onChange,
+}: {
+  day: string;
+  dateLabel: string;
+  code: DayCode | null;
+  /** Whether anything was worked that day; then the hours come from the punches. */
+  worked: boolean;
+  lists: PayCodeLists;
+  canEdit: boolean;
+  busy: boolean;
+  onChange: (code: string | null, hours: number | null) => void;
+}) {
+  const t = useT("timecards");
+  const saved = code?.hours != null ? Number(code.hours).toFixed(2) : "";
+  const [hours, setHours] = useState(saved);
+  useEffect(() => setHours(saved), [saved, day]);
+
+  if (!canEdit) {
+    if (!code) return null;
+    return (
+      <div className="mt-1">
+        <span className="inline-block rounded bg-blue-100 px-1.5 py-0.5 text-[11px] font-medium text-blue-800 dark:bg-blue-500/15 dark:text-blue-200">
+          {code.pay_code}
+          {!worked && code.hours != null && ` · ${saved} ${t("hrs")}`}
+        </span>
+      </div>
+    );
+  }
+
+  const known = [...lists.time_off, ...lists.pay_category];
+  /** Hours typed for a day off, or null when blank or not a number in range. */
+  const typed = () => {
+    const n = Number(hours);
+    return hours.trim() && n > 0 && n <= 24 ? Math.round(n * 100) / 100 : null;
+  };
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1">
+      <select
+        className={`h-7 max-w-[11rem] truncate rounded border px-1 text-xs ${
+          code
+            ? "border-blue-300 bg-blue-50 font-medium text-blue-800 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-200"
+            : "border-border bg-background text-muted-foreground"
+        }`}
+        value={code?.pay_code ?? ""}
+        disabled={busy}
+        onChange={(e) => onChange(e.target.value || null, worked ? null : typed())}
+        aria-label={t("Pay type for {date}", { date: dateLabel })}
+      >
+        <option value="">{t("Normal pay")}</option>
+        {lists.time_off.length > 0 && (
+          <optgroup label={t("Time off")}>
+            {lists.time_off.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {lists.pay_category.length > 0 && (
+          <optgroup label={t("Pay categories")}>
+            {lists.pay_category.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {/* A code since taken off the list still shows on the days that have it. */}
+        {code && !known.includes(code.pay_code) && (
+          <option value={code.pay_code}>{code.pay_code}</option>
+        )}
+      </select>
+      {code && !worked && (
+        <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+          <Input
+            type="number"
+            inputMode="decimal"
+            min="0.25"
+            max="24"
+            step="0.25"
+            placeholder="8"
+            className={`h-7 w-16 px-1 text-xs ${hours.trim() ? "" : "border-amber-400"}`}
+            value={hours}
+            disabled={busy}
+            onChange={(e) => setHours(e.target.value)}
+            onBlur={() => {
+              const n = typed();
+              if ((n == null ? "" : n.toFixed(2)) !== saved) onChange(code.pay_code, n);
+            }}
+            aria-label={t("Hours for {code} on {date}", { code: code.pay_code, date: dateLabel })}
+          />
+          {t("hrs")}
+        </label>
+      )}
     </div>
   );
 }
