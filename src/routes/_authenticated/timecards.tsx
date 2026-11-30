@@ -37,6 +37,7 @@ import {
   NotebookPen,
   Pencil,
   Printer,
+  Tags,
   Trash2,
   Users,
   Utensils,
@@ -81,7 +82,8 @@ import {
   type SimplePunch,
 } from "@/lib/timecard-totals";
 import { fromDayString, toDayString } from "@/lib/day-string";
-import { PAY_CATEGORY_CODES, payCodeTotals, TIME_OFF_CODES } from "@/lib/pay-codes";
+import { payCodeTotals, usePayCodes } from "@/lib/pay-codes";
+import { PayCodesDialog } from "@/components/pay-codes-dialog";
 import { localeTag, useT } from "@/lib/i18n";
 
 /**
@@ -470,6 +472,11 @@ function TimecardsPage() {
       : selectedUser === "me"
         ? roster[0]?.id
         : selectedUser;
+  /** The company this card belongs to: its pay codes, and where its notes are filed. */
+  const cardCompanyId =
+    roster.find((m) => m.id === targetUserId)?.company_id ?? company?.id ?? null;
+  const payCodes = usePayCodes(cardCompanyId);
+  const [payCodesOpen, setPayCodesOpen] = useState(false);
   /** The rules this card is worked out by: the person's team's, else the company's. */
   const cardRules = rulesFor(targetUserId);
   /** The position's automatic meal break, or null when it is off. */
@@ -786,8 +793,7 @@ function TimecardsPage() {
       hours?: string;
       payCode?: string | null;
     }) => {
-      const noteCompany =
-        roster.find((m) => m.id === targetUserId)?.company_id ?? company?.id ?? null;
+      const noteCompany = cardCompanyId;
       if (!targetUserId || !noteCompany) throw new Error(t("Pick an employee first."));
       const coded = v.kind === "pay_code";
       if (coded && !(Number(v.hours) > 0 && Number(v.hours) <= 24))
@@ -2684,9 +2690,29 @@ function TimecardsPage() {
                   <span className="text-xs text-muted-foreground">
                     {employeeName} · {fmtDate(rangeStart)} – {fmtDate(addDays(rangeEnd, -1))}
                   </span>
-                  {notesQ.isFetching && (
-                    <Loader2 className="ml-auto h-4 w-4 animate-spin text-muted-foreground" />
-                  )}
+                  <span className="ml-auto flex items-center gap-2">
+                    {notesQ.isFetching && (
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                    )}
+                    {/* Admins and supervisors keep the company's list of codes. */}
+                    {isManager && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7"
+                        onClick={() => setPayCodesOpen(true)}
+                      >
+                        <Tags className="mr-1.5 h-3.5 w-3.5" />
+                        {t("Manage codes")}
+                      </Button>
+                    )}
+                  </span>
+                  <PayCodesDialog
+                    companyId={cardCompanyId}
+                    open={payCodesOpen}
+                    onOpenChange={setPayCodesOpen}
+                  />
                 </div>
                 {notesQ.error ? (
                   <p className="px-4 py-4 text-sm text-destructive">
@@ -2816,20 +2842,30 @@ function TimecardsPage() {
                         >
                           <option value="note">{t("Note")}</option>
                           <option value="ot_slip">{t("OT slip")}</option>
-                          <optgroup label={t("Time off")}>
-                            {TIME_OFF_CODES.map((c) => (
-                              <option key={c} value={PAY_CODE_PREFIX + c}>
-                                {c}
-                              </option>
-                            ))}
-                          </optgroup>
-                          <optgroup label={t("Pay categories")}>
-                            {PAY_CATEGORY_CODES.map((c) => (
-                              <option key={c} value={PAY_CODE_PREFIX + c}>
-                                {c}
-                              </option>
-                            ))}
-                          </optgroup>
+                          {payCodes.lists.time_off.length > 0 && (
+                            <optgroup label={t("Time off")}>
+                              {payCodes.lists.time_off.map((c) => (
+                                <option key={c} value={PAY_CODE_PREFIX + c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {payCodes.lists.pay_category.length > 0 && (
+                            <optgroup label={t("Pay categories")}>
+                              {payCodes.lists.pay_category.map((c) => (
+                                <option key={c} value={PAY_CODE_PREFIX + c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {/* A code just removed stays picked until they change it. */}
+                          {notePayCode &&
+                            !payCodes.lists.time_off.includes(notePayCode) &&
+                            !payCodes.lists.pay_category.includes(notePayCode) && (
+                              <option value={noteKind}>{notePayCode}</option>
+                            )}
                         </select>
                       </div>
                       <div className="space-y-1">
