@@ -2866,13 +2866,6 @@ function TimecardsPage() {
               )}
             </div>
 
-            {/* The simple card has no Notes section; the breakdown stands on its own. */}
-            {!detailed && codeTotalsText.length > 0 && (
-              <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-                <PayCodeBreakdown totals={codeTotalsText} />
-              </div>
-            )}
-
             {detailed && (
               <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
                 <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
@@ -2972,10 +2965,6 @@ function TimecardsPage() {
                       </li>
                     ))}
                   </ul>
-                )}
-                {/* Each pay type's hours added up over the period, for payroll. */}
-                {codeTotalsText.length > 0 && (
-                  <PayCodeBreakdown totals={codeTotalsText} className="border-t border-border" />
                 )}
                 {canEditCard && !notesQ.error && (
                   <form
@@ -3508,7 +3497,7 @@ function DayPayType({
         onChange={(e) => onChange(e.target.value || null, worked ? null : typed())}
         aria-label={t("Pay type for {date}", { date: dateLabel })}
       >
-        <option value="">{t("Pay type…")}</option>
+        <option value="">{t("Normal pay")}</option>
         {lists.time_off.length > 0 && (
           <optgroup label={t("Time off")}>
             {lists.time_off.map((c) => (
@@ -3554,32 +3543,6 @@ function DayPayType({
           {t("hrs")}
         </label>
       )}
-    </div>
-  );
-}
-
-/** Hours per pay type over the period: the foot of the card's Notes. */
-function PayCodeBreakdown({
-  totals,
-  className = "",
-}: {
-  totals: { code: string; hours: string }[];
-  className?: string;
-}) {
-  const t = useT("timecards");
-  return (
-    <div className={`bg-blue-50/50 px-4 py-3 dark:bg-blue-500/5 ${className}`}>
-      <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {t("Pay code totals")}
-      </p>
-      <ul className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-        {totals.map((c) => (
-          <li key={c.code} className="flex items-baseline justify-between gap-3">
-            <span className="text-foreground">{c.code}</span>
-            <span className="font-semibold tabular-nums text-foreground">{c.hours}</span>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

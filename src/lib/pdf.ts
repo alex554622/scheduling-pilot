@@ -674,34 +674,6 @@ export async function downloadTimecardPdf(data: TimecardPdfData): Promise<void> 
           ]
         : []),
 
-      // On both cards: the simple one has no Notes, but still breaks the hours down.
-      ...(data.codeTotals && data.codeTotals.length > 0
-        ? [
-            {
-              text: translate("Pay code totals").toUpperCase(),
-              fontSize: 8,
-              bold: true,
-              characterSpacing: 0.6,
-              margin: [0, 10, 0, 2] as [number, number, number, number],
-            },
-            {
-              table: {
-                widths: ["auto", "auto"],
-                body: data.codeTotals.map((c) => [
-                  cell(c.code, "left"),
-                  { ...cell(c.hours, "right"), bold: true },
-                ]),
-              },
-              layout: {
-                hLineWidth: () => 0,
-                vLineWidth: () => 0,
-                paddingLeft: () => 0,
-                paddingRight: () => 16,
-              },
-            },
-          ]
-        : []),
-
       {
         columns: [signatureLine(translate("Employee signature")), signatureLine(translate("Supervisor signature"))],
         columnGap: 40,

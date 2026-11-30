@@ -386,13 +386,6 @@ export function PrintableTimecard({
               </tbody>
             </table>
           )}
-          {codeTotals.length > 0 && <CodeTotals totals={codeTotals} />}
-        </section>
-      )}
-      {/* The simple card has no Notes; the pay type breakdown prints on its own. */}
-      {!detailed && codeTotals.length > 0 && (
-        <section className="mt-5" data-print-keep>
-          <CodeTotals totals={codeTotals} />
         </section>
       )}
 
@@ -468,26 +461,6 @@ function SummaryRow({
       <td className="py-1 pr-6 text-right">{label}</td>
       <td className="py-1 text-right tabular-nums">{value}</td>
     </tr>
-  );
-}
-
-/** Each pay type and its hours for the period. */
-function CodeTotals({ totals }: { totals: { code: string; hours: string }[] }) {
-  const t = useT("timecards");
-  return (
-    <div className="mt-2 text-[11px]">
-      <p className="text-[10px] font-bold uppercase tracking-wider">{t("Pay code totals")}</p>
-      <table className="mt-0.5 border-collapse">
-        <tbody>
-          {totals.map((c) => (
-            <tr key={c.code}>
-              <Td className="pr-6 text-left">{c.code}</Td>
-              <Td className="text-right font-semibold">{c.hours}</Td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }
 
