@@ -12,9 +12,15 @@ import { toDayString } from "@/lib/day-string";
 import { keepTodaysPunches } from "@/lib/today-punches";
 import { latenessByPunch } from "@/lib/lateness";
 import { breakAlertsFor, type BreakAlert, type ReminderDismissal, type ReminderKind } from "@/lib/break-reminders";
+import {
+  fetchDepartmentHints,
+  fetchDepartments,
+  groupByDepartment,
+  placeInDepartments,
+} from "@/lib/department-groups";
 import { Button } from "@/components/ui/button";
 import { localeTag, translate, useLocaleTag, useT } from "@/lib/i18n";
-import { Clock, Coffee, LogOut, Users, RefreshCw, CalendarDays, FileClock, AlertTriangle, X } from "lucide-react";
+import { Clock, Coffee, LogOut, Users, RefreshCw, CalendarDays, FileClock, AlertTriangle, X, Building2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: DashboardPage,
@@ -28,7 +34,16 @@ type Punch = {
   break_minutes: number | null;
 };
 
-type Member = { id: string; full_name: string | null; position: string | null };
+type Member = {
+  id: string;
+  full_name: string | null;
+  position: string | null;
+  position_id: string | null;
+  department_id: string | null;
+};
+
+/** Whether the admin roster is divided under department headings; per browser. */
+const DASHBOARD_GROUP_KEY = "ps-dashboard-group-by-department";
 
 /** A shift someone is due on today — what the roster means by "coming in". */
 type ScheduledShift = {
@@ -110,12 +125,49 @@ function DashboardPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("company_members")
-        .select("id, full_name, position")
+        .select("id, full_name, position, position_id, department_id")
         .eq("company_id", company!.id);
       if (error) throw error;
       return (data ?? []) as Member[];
     },
   });
+
+  // The company's departments, and what places someone whose own department is
+  // blank — the same queries (and cache) the schedule uses, so a person sits
+  // under the same heading on both. Only the admin roster divides by them.
+  const departmentsQ = useQuery({
+    queryKey: ["schedule-teams", company?.id],
+    enabled: !!company?.id && isManager,
+    queryFn: () => fetchDepartments(company!.id),
+  });
+  const hintsQ = useQuery({
+    queryKey: ["schedule-department-hints", company?.id],
+    enabled: !!company?.id && isManager,
+    queryFn: () => fetchDepartmentHints(company!.id),
+  });
+  const departments = useMemo(() => departmentsQ.data ?? [], [departmentsQ.data]);
+  // "all", or one department's id.
+  const [dept, setDept] = useState("all");
+  // Headings on unless this browser switched them off.
+  const [groupOn, setGroupOn] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(DASHBOARD_GROUP_KEY) === "0") setGroupOn(false);
+    } catch {
+      /* private mode, or storage switched off */
+    }
+  }, []);
+  function toggleGroup() {
+    setGroupOn((on) => {
+      const next = !on;
+      try {
+        localStorage.setItem(DASHBOARD_GROUP_KEY, next ? "1" : "0");
+      } catch {
+        /* not worth failing the click over */
+      }
+      return next;
+    });
+  }
 
   const punchesQ = useQuery<Punch[]>({
     queryKey: ["today-punches", company?.id, dayStart.toISOString()],
@@ -281,6 +333,8 @@ function DashboardPage() {
       id: string;
       name: string;
       position: string | null;
+      /** Their department for the headings, placed the way the schedule places them. */
+      departmentId: string | null;
       status: Status;
       firstIn: string | null;
       /** How late today's first clock-in was, when their team tracks it. */
@@ -310,7 +364,7 @@ function DashboardPage() {
     // of the company is not missing, it is off, and listing all of it buried
     // the handful actually working under a column of "no show".
     const members = staff
-      .visible(membersQ.data ?? [], (m) => m.id, "roster")
+      .visible(placeInDepartments(membersQ.data ?? [], departments, hintsQ.data), (m) => m.id, "roster")
       .filter((m) => dueToday.has(m.id) || byUser.has(m.id));
     const list: Row[] = members.map((m) => {
       // Only what has happened: a clock-out a manager set for later leaves them
@@ -415,6 +469,7 @@ function DashboardPage() {
         id: m.id,
         name: m.full_name || t("Unnamed"),
         position: m.position,
+        departmentId: m.department_id,
         status,
         firstIn,
         // Read against today's published schedule, by this person's own rules
@@ -452,24 +507,39 @@ function DashboardPage() {
     // Within each status, alphabetical by last name.
     list.sort((a, b) => order[a.status] - order[b.status] || compareByLastName(a.name, b.name));
     return list;
-  }, [membersQ.data, todaysPunches, shiftsTodayQ.data, dismissalsQ.data, dueToday, rulesFor, staff, now, t]);
+  }, [membersQ.data, departments, hintsQ.data, todaysPunches, shiftsTodayQ.data, dismissalsQ.data, dueToday, rulesFor, staff, now, t]);
 
+  // A department that has since been deleted falls back to all of them.
+  const oneDept = dept !== "all" && departments.some((d) => d.id === dept) ? dept : null;
+  // One department picked: its people only, and the counts above follow it.
+  const shownRows = useMemo(
+    () => (oneDept ? rows.filter((r) => r.departmentId === oneDept) : rows),
+    [rows, oneDept],
+  );
+  /** Headings while every department is shown; null is one flat list. */
+  const rowGroups = useMemo(
+    () =>
+      groupOn && !oneDept && departments.length > 0
+        ? groupByDepartment(shownRows, departments, (r) => r.departmentId)
+        : null,
+    [groupOn, oneDept, departments, shownRows],
+  );
 
-  const overdueCount = rows.filter((r) => r.alerts.length > 0).length;
+  const overdueCount = shownRows.filter((r) => r.alerts.length > 0).length;
 
   const totals = useMemo(() => {
     const counts = { working: 0, on_break: 0, clocked_out: 0, no_show: 0, due: 0 };
     let workedMs = 0;
     let unpaidMs = 0;
     let paidMs = 0;
-    for (const r of rows) {
+    for (const r of shownRows) {
       counts[r.status]++;
       workedMs += r.workedMs;
       unpaidMs += r.unpaidBreakMs;
       paidMs += r.paidBreakMs;
     }
     return { counts, workedMs, unpaidMs, paidMs };
-  }, [rows]);
+  }, [shownRows]);
 
   if (loading) return <div className="text-sm text-muted-foreground">{t("Loading…")}</div>;
   // Only a super admin gets this far without a company — everyone else is caught
@@ -714,6 +784,38 @@ function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {/* Every department at once, divided under headings like the
+              schedule, or one department on its own. */}
+          {departments.length > 0 && (
+            <label className="inline-flex min-w-0 items-center gap-2">
+              <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="sr-only">{t("Department")}</span>
+              <select
+                value={oneDept ?? "all"}
+                onChange={(e) => setDept(e.target.value)}
+                className="h-9 min-w-0 max-w-[16rem] rounded-md border border-input bg-background px-2 text-sm font-medium shadow-sm"
+              >
+                <option value="all">{t("All departments")}</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {departments.length > 0 && !oneDept && (
+            <Button
+              variant={groupOn ? "default" : "outline"}
+              size="sm"
+              onClick={toggleGroup}
+              aria-pressed={groupOn}
+              title={groupOn ? t("Show everyone in one list") : t("Divide the rows under each department")}
+            >
+              <Users className="mr-2 h-4 w-4" />
+              {groupOn ? t("Departments on") : t("Group by department")}
+            </Button>
+          )}
           {/* The button people reach for all day, so it gets the solid treatment
               and a taller hit area while the rest stay quiet outlines. */}
           <Button asChild className="shadow">
@@ -763,14 +865,27 @@ function DashboardPage() {
           <div className="text-right">{t("Break")}</div>
           <div className="text-right">{t("Worked")}</div>
         </div>
-        {rows.length === 0 && (
+        {shownRows.length === 0 && (
           <div className="px-4 py-6 text-center text-sm text-muted-foreground">
             {(membersQ.data ?? []).length === 0
               ? t("No employees yet.")
               : t("Nobody is scheduled or clocked in today.")}
           </div>
         )}
-        {rows.map((r) => (
+        {(rowGroups ?? [{ id: "", name: "", members: shownRows }]).flatMap((group) => [
+          ...(rowGroups
+            ? [
+                <DepartmentHeading
+                  key={`head-${group.id}`}
+                  name={group.name}
+                  total={group.members.length}
+                  working={group.members.filter((r) => r.status === "working").length}
+                  onBreak={group.members.filter((r) => r.status === "on_break").length}
+                  overdue={group.members.filter((r) => r.alerts.length > 0).length}
+                />,
+              ]
+            : []),
+          ...group.members.map((r) => (
           <div
             key={r.id}
             className={`grid grid-cols-[1.6fr_1fr_1fr_1fr_1fr] items-center gap-2 border-b border-border px-4 py-3 text-sm last:border-0 ${
@@ -896,8 +1011,41 @@ function DashboardPage() {
               )}
             </div>
           </div>
-        ))}
+          )),
+        ])}
       </div>
+    </div>
+  );
+}
+
+/** A department's heading on the admin roster, with who in it is on the clock. */
+function DepartmentHeading({
+  name,
+  total,
+  working,
+  onBreak,
+  overdue,
+}: {
+  name: string;
+  total: number;
+  working: number;
+  onBreak: number;
+  overdue: number;
+}) {
+  const t = useT("time");
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/60 px-4 py-1.5">
+      <span className="text-xs font-semibold uppercase tracking-wide text-foreground">{name}</span>
+      <span className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+        {overdue > 0 && (
+          <span className="font-medium text-destructive">
+            {overdue === 1 ? t("1 overdue break") : t("{n} overdue breaks", { n: overdue })}
+          </span>
+        )}
+        <span className="text-emerald-700 dark:text-emerald-300">{t("{n} working", { n: working })}</span>
+        <span className="text-amber-700 dark:text-amber-300">{t("{n} on break", { n: onBreak })}</span>
+        <span>{total === 1 ? t("1 person") : t("{n} people", { n: total })}</span>
+      </span>
     </div>
   );
 }

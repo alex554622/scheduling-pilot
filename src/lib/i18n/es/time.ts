@@ -543,4 +543,17 @@ export const time: Record<string, string> = {
   "1 old trade": "1 intercambio antiguo",
   "{n} old trades": "{n} intercambios antiguos",
   "this trade": "este intercambio",
+  // Dashboard: the roster divided by department
+  "All departments": "Todos los departamentos",
+  "Departments on": "Departamentos activados",
+  "Group by department": "Agrupar por departamento",
+  "Show everyone in one list": "Mostrar a todos en una lista",
+  "Divide the rows under each department": "Dividir las filas por departamento",
+  "No department": "Sin departamento",
+  "{n} working": "{n} trabajando",
+  "{n} on break": "{n} en descanso",
+  "1 person": "1 persona",
+  "{n} people": "{n} personas",
+  "1 overdue break": "1 descanso atrasado",
+  "{n} overdue breaks": "{n} descansos atrasados",
 };
