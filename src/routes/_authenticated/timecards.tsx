@@ -146,13 +146,14 @@ type Absence = {
 };
 
 /** The kinds an admin can mark from the time card, in the order offered. */
-const ABSENCE_KINDS = ["sick", "family_leave", "vacation", "personal", "other"] as const;
+const ABSENCE_KINDS = ["sick", "family_leave", "vacation", "personal", "training", "other"] as const;
 /** Stored kinds stay English; these are the words shown for them. */
 const ABSENCE_LABEL: Record<string, string> = {
   sick: "Sick",
   family_leave: "Family leave",
   vacation: "Vacation",
   personal: "Personal",
+  training: "Training",
   other: "Day off",
 };
 
@@ -3178,7 +3179,9 @@ function AbsenceBadge({
         ? "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300"
         : absence.kind === "family_leave"
           ? "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"
-          : "bg-muted text-muted-foreground";
+          : absence.kind === "training"
+            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+            : "bg-muted text-muted-foreground";
   return (
     <span
       className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium ${tone}`}

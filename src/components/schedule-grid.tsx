@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { ClipboardPaste, Plus } from "lucide-react";
 import { compareByLastName } from "@/lib/names";
 import { useT, useLocaleTag } from "@/lib/i18n";
 import { sheetLegend, sheetTime, shortName } from "@/lib/sheet-format";
@@ -71,9 +72,28 @@ export interface GridTimeOff {
 const TIME_OFF_LABEL: Record<string, string> = {
   vacation: "Vacation",
   sick: "Sick",
+  family_leave: "Family leave",
   personal: "Personal",
+  training: "Training",
   other: "Day off",
 };
+
+/**
+ * What makes the grid the schedule builder rather than a posted sheet: tap a
+ * shift to edit (or pick) it, tap an empty day to add a shift or drop a paste,
+ * tap a day heading to pick the whole day.
+ */
+export interface GridEditing {
+  /** Select mode: shifts and day headings are picked, empty days do nothing. */
+  picking: boolean;
+  /** A copied shift or template is waiting to be dropped on an empty day. */
+  paste: { pending: boolean } | null;
+  isShiftMarked: (s: GridShift) => boolean;
+  isDayPicked: (day: Date) => boolean;
+  onDayHeader: (day: Date) => void;
+  onShift: (personId: string, day: Date, s: GridShift) => void;
+  onEmpty: (personId: string, day: Date) => void;
+}
 const dayKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -90,7 +110,16 @@ export function ScheduleGrid({
   timeOff = [],
   groups,
   people,
+  isLoading = false,
+  subtitleOf,
+  editing,
 }: {
+  /** Shown in place of the rows while the roster is still loading. */
+  isLoading?: boolean;
+  /** A second line under each name, e.g. their position. */
+  subtitleOf?: (id: string) => string | null | undefined;
+  /** Present on the builder: the grid becomes where shifts are added and changed. */
+  editing?: GridEditing;
   /**
    * Everyone who belongs on the sheet. Each gets a row whether or not they
    * work this week, and a day they don't work reads "Off". Absent: only people
@@ -102,7 +131,7 @@ export function ScheduleGrid({
    * goes under "No department", open shifts last. Absent: one flat list.
    */
   groups?: { id: string; name: string; memberIds: string[] }[];
-  /** The seven days of the week, Monday first. */
+  /** The days across the top, Monday first: one week, or two. */
   days: Date[];
   shifts: GridShift[];
   nameOf: (id: string) => string;
@@ -121,6 +150,8 @@ export function ScheduleGrid({
   const t = useT("schedule");
   const tag = useLocaleTag();
   const today = new Date();
+  // Two weeks across: shorter headings and narrower days.
+  const wide = days.length > 7;
 
   const { rows, legend, sections } = useMemo(() => {
     const inWeek = shifts.filter(
@@ -204,41 +235,67 @@ export function ScheduleGrid({
           <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{companyName}</p>
         </div>
 
-        {rows.length === 0 ? (
+        {isLoading || rows.length === 0 ? (
           <p className="border-t border-white/50 px-5 py-10 text-center text-sm text-slate-500 dark:border-white/10 dark:text-slate-400">
-            {t(emptyText)}
+            {isLoading ? t("Loading schedule…") : t(emptyText)}
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] border-separate border-spacing-0 text-left">
+          // Scrolls both ways inside its own frame, so the day headings stay
+          // on top while you scroll down and the names stay on the left while
+          // you scroll across — on a phone or tablet as on a desk.
+          <div className="max-h-[calc(100dvh-9rem)] overflow-auto overscroll-contain">
+            <table
+              className="w-full border-separate border-spacing-0 text-left"
+              style={{ minWidth: `${(wide ? 120 : 150) + days.length * (wide ? 92 : 102)}px` }}
+            >
               <thead>
                 <tr>
-                  <th className="sticky left-0 z-20 w-36 bg-slate-800/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-200 backdrop-blur-md">
+                  <th className="sticky left-0 top-0 z-30 w-28 bg-slate-800/95 sm:w-36 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-200 backdrop-blur-md">
                     {t("Team")}
                   </th>
-                  {days.map((d) => {
+                  {days.map((d, i) => {
                     const isToday = sameDay(d, today);
-                    return (
-                      <th
-                        key={d.toDateString()}
-                        className={`px-2 py-2.5 text-center backdrop-blur-md ${
-                          isToday ? "bg-primary/90 text-white" : "bg-slate-800/80 text-white"
-                        }`}
-                      >
+                    const picked = editing?.isDayPicked(d) ?? false;
+                    const heading = (
+                      <>
                         <span className="block text-[13px] font-semibold">
-                          {d.toLocaleDateString(tag ?? [], { weekday: "long" })}
+                          {d.toLocaleDateString(tag ?? [], { weekday: wide ? "short" : "long" })}
                         </span>
                         <span
                           className={`block text-[11px] font-medium ${
                             isToday ? "text-white/85" : "text-slate-300"
                           }`}
                         >
-                          {d.toLocaleDateString(tag ?? [], {
-                            month: "2-digit",
-                            day: "2-digit",
-                            year: "numeric",
-                          })}
+                          {d.toLocaleDateString(
+                            tag ?? [],
+                            wide
+                              ? { month: "2-digit", day: "2-digit" }
+                              : { month: "2-digit", day: "2-digit", year: "numeric" },
+                          )}
                         </span>
+                      </>
+                    );
+                    return (
+                      <th
+                        key={d.toDateString()}
+                        className={`sticky top-0 z-20 px-2 py-2.5 text-center backdrop-blur-md ${
+                          isToday ? "bg-primary text-white" : "bg-slate-800/95 text-white"
+                        } ${wide && i === 7 ? "border-l-2 border-primary" : ""} ${
+                          picked ? "ring-2 ring-inset ring-amber-300" : ""
+                        }`}
+                      >
+                        {editing?.picking ? (
+                          <button
+                            type="button"
+                            onClick={() => editing.onDayHeader(d)}
+                            title={t("Click to pick this whole day")}
+                            className="w-full"
+                          >
+                            {heading}
+                          </button>
+                        ) : (
+                          heading
+                        )}
                       </th>
                     );
                   })}
@@ -269,12 +326,14 @@ export function ScheduleGrid({
                         <th
                           scope="row"
                           title={row.name}
-                          className={`sticky left-0 z-10 border-b border-white/50 px-3 py-2 text-sm font-medium backdrop-blur-md dark:border-white/10 ${
+                          // Solid, not glass: the shifts slide under this column
+                          // when the grid is scrolled across.
+                          className={`sticky left-0 z-10 border-b border-r border-slate-200 px-3 py-2 text-sm font-medium dark:border-white/10 ${
                             mine
-                              ? "bg-primary/15 text-primary dark:bg-primary/20"
+                              ? "bg-blue-50 text-primary dark:bg-slate-800"
                               : i % 2
-                                ? "bg-white/70 text-slate-800 dark:bg-slate-900/60 dark:text-slate-100"
-                                : "bg-white/85 text-slate-800 dark:bg-slate-900/75 dark:text-slate-100"
+                                ? "bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-100"
+                                : "bg-white text-slate-800 dark:bg-slate-950 dark:text-slate-100"
                           }`}
                         >
                           <span className="flex items-center gap-1.5">
@@ -285,19 +344,34 @@ export function ScheduleGrid({
                               </span>
                             )}
                           </span>
+                          {row.id !== "open" && subtitleOf?.(row.id) && (
+                            <span className="block max-w-[6.5rem] truncate sm:max-w-[8.5rem] text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                              {subtitleOf(row.id)}
+                            </span>
+                          )}
                         </th>
-                        {days.map((d) => {
+                        {days.map((d, di) => {
                           const cell = row.shifts.filter((s) => sameDay(new Date(s.starts_at), d));
                           const k = dayKey(d);
                           const off = timeOff.find(
                             (t) => t.employee_id === row.id && t.start_date <= k && t.end_date >= k,
                           );
+                          // On the builder: who can be tapped, and what for.
+                          const person = !!editing && row.id !== "open";
+                          const emptyTap =
+                            person &&
+                            cell.length === 0 &&
+                            !editing!.picking &&
+                            !(editing!.paste && (editing!.paste.pending || off));
+                          const dayPicked = editing?.isDayPicked(d) ?? false;
                           return (
                             <td
                               key={d.toDateString()}
                               className={`border-b border-l border-white/50 p-1.5 align-top dark:border-white/10 ${
                                 mine ? "bg-primary/5" : ""
-                              } ${sameDay(d, today) ? "bg-primary/[0.04]" : ""}`}
+                              } ${sameDay(d, today) ? "bg-primary/[0.04]" : ""} ${
+                                wide && di === 7 ? "border-l-2 border-l-primary/40" : ""
+                              }`}
                             >
                               <div className="space-y-1">
                                 {off && (
@@ -305,12 +379,26 @@ export function ScheduleGrid({
                                     {t(TIME_OFF_LABEL[off.kind] ?? "Day off")}
                                   </div>
                                 )}
-                                {cell.map((s) => (
-                                  <div
+                                {cell.map((s) => {
+                                  const marked = !!editing && (editing.isShiftMarked(s) || dayPicked);
+                                  const Tag = person ? "button" : "div";
+                                  return (
+                                  <Tag
                                     key={s.id}
-                                    className={`rounded-lg border-l-[3px] px-2 py-1.5 shadow-sm ring-1 ring-inset backdrop-blur-sm ${tint(
+                                    {...(person
+                                      ? {
+                                          type: "button" as const,
+                                          onClick: () => editing!.onShift(row.id, d, s),
+                                          title: editing!.picking
+                                            ? t("Click to pick this shift")
+                                            : t("Click to edit this shift"),
+                                        }
+                                      : {})}
+                                    className={`block w-full rounded-lg border-l-[3px] px-2 py-1.5 text-left shadow-sm ring-1 ring-inset backdrop-blur-sm ${tint(
                                       s.color,
-                                    )} ${!s.published ? "border-dashed opacity-75" : ""}`}
+                                    )} ${!s.published ? "border-dashed opacity-75" : ""} ${
+                                      person ? "transition hover:brightness-95 active:scale-[0.98]" : ""
+                                    } ${marked ? "outline outline-2 outline-offset-1 outline-primary" : ""}`}
                                   >
                                     <p className="whitespace-nowrap text-[12px] font-semibold leading-tight">
                                       {sheetTime(new Date(s.starts_at))}–
@@ -326,12 +414,42 @@ export function ScheduleGrid({
                                         )}
                                       </p>
                                     )}
-                                  </div>
-                                ))}
-                                {people && row.id !== "open" && !off && cell.length === 0 && (
-                                  <p className="py-1.5 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                                    {t("Off")}
-                                  </p>
+                                  </Tag>
+                                  );
+                                })}
+                                {emptyTap ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => editing!.onEmpty(row.id, d)}
+                                    title={
+                                      editing!.paste ? t("Paste the copied shift here") : t("Click to add a shift")
+                                    }
+                                    className={`group/add grid min-h-9 w-full place-items-center rounded-lg border border-dashed text-[11px] font-medium transition-colors ${
+                                      editing!.paste
+                                        ? "border-primary/60 text-primary"
+                                        : "border-transparent text-slate-400 hover:border-primary/40 hover:bg-primary/5 hover:text-primary dark:text-slate-500"
+                                    }`}
+                                  >
+                                    {editing!.paste ? (
+                                      <ClipboardPaste className="h-4 w-4" />
+                                    ) : off ? (
+                                      <Plus className="h-4 w-4 opacity-0 group-hover/add:opacity-100" />
+                                    ) : (
+                                      <>
+                                        <span className="group-hover/add:hidden">{t("Off")}</span>
+                                        <Plus className="hidden h-4 w-4 group-hover/add:block" />
+                                      </>
+                                    )}
+                                  </button>
+                                ) : (
+                                  people &&
+                                  row.id !== "open" &&
+                                  !off &&
+                                  cell.length === 0 && (
+                                    <p className="py-1.5 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                                      {t("Off")}
+                                    </p>
+                                  )
                                 )}
                               </div>
                             </td>
@@ -360,49 +478,6 @@ export function ScheduleGrid({
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-/** Classic or grid, for the top of any schedule screen. */
-export function LayoutSwitch({
-  layout,
-  onChange,
-  disabled,
-}: {
-  layout: "classic" | "grid";
-  onChange: (l: "classic" | "grid") => void;
-  disabled?: boolean;
-}) {
-  const t = useT("schedule");
-  return (
-    <div
-      role="radiogroup"
-      aria-label={t("Schedule layout")}
-      className="inline-flex rounded-lg bg-secondary p-1"
-    >
-      {(
-        [
-          ["classic", "Classic"],
-          ["grid", "Weekly grid"],
-        ] as const
-      ).map(([value, label]) => (
-        <button
-          key={value}
-          type="button"
-          role="radio"
-          aria-checked={layout === value}
-          disabled={disabled}
-          onClick={() => onChange(value)}
-          className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-            layout === value
-              ? "bg-card text-foreground shadow-sm"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          {t(label)}
-        </button>
-      ))}
     </div>
   );
 }

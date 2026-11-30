@@ -6,6 +6,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth, type AppRole } from "@/lib/auth";
 import { useStaffVisibility } from "@/lib/staff-visibility";
 import { useManagedScope } from "@/lib/supervisor-scope";
+import { ScheduleVisibilityPanel } from "@/components/schedule-visibility-panel";
+import { MarkTimeOffForm } from "@/components/mark-time-off";
 import {
   Dialog,
   DialogContent,
@@ -41,7 +43,7 @@ import { ScheduleCopyPaste } from "@/components/schedule-copy-paste";
 import { CopyLastWeekButton } from "@/components/copy-last-week";
 import { ApplyToManyDialog, ShiftTemplatesBar, sourceSummary } from "@/components/shift-templates";
 import { shiftFromSource, sourceFromShift, type PasteSource } from "@/lib/paste-source";
-import { LayoutSwitch, ScheduleGrid } from "@/components/schedule-grid";
+import { ScheduleGrid } from "@/components/schedule-grid";
 import { sheetLegend, sheetTime, shortName } from "@/lib/sheet-format";
 import {
   DropdownMenu,
@@ -50,7 +52,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useScheduleLayout, type ScheduleLayout } from "@/lib/schedule-layout";
 import { EraseSelectionBar } from "@/components/erase-days";
 import { useScheduleSelection, type ScheduleSelection } from "@/lib/day-selection";
 import { toDayString } from "@/lib/day-string";
@@ -171,6 +172,8 @@ interface TeamRow {
 
 /** An approved request, dates inclusive as YYYY-MM-DD. */
 interface TimeOffRow {
+  /** Only on the builder's own query; the employee view's RPC leaves it out. */
+  id?: string;
   employee_id: string;
   start_date: string;
   end_date: string;
@@ -188,6 +191,7 @@ const TIME_OFF_LABEL: Record<string, string> = {
   sick: "Sick",
   family_leave: "Family leave",
   personal: "Personal",
+  training: "Training",
   other: "Day off",
 };
 function timeOffLabel(t: TimeOffRow) {
@@ -451,8 +455,6 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   // which colleagues an employee is shown. It applies to the posted roster
   // exactly as it does to the dashboard list.
   const staff = useStaffVisibility();
-  // Classic screens or the weekly grid — each person's own choice.
-  const { layout, setLayout, saving: layoutSaving } = useScheduleLayout();
   const companyId = profile?.company_id;
   // A supervisor builds the schedule for their own departments only. The
   // database enforces it (shifts_manage); this keeps everyone else off the grid.
@@ -465,8 +467,13 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   const isBuilder = role !== "employee";
   // A supervisor can also look at every other department's schedule, read-only:
   // the schedule is open to everyone, but they plan only for their own.
-  const [allDepartments, setAllDepartments] = useState(false);
-  const readOnlyAll = scope.isSupervisor && allDepartments;
+  // Which department the schedule shows: "all", one department's id, or —
+  // for a supervisor — "mine", the departments they run. A supervisor edits
+  // only their own; anything else they pick is shown read-only.
+  const [dept, setDept] = useState<string>(() => (role === "supervisor" ? "mine" : "all"));
+  const oneDept = dept !== "all" && dept !== "mine" ? dept : null;
+  const readOnlyAll =
+    scope.isSupervisor && (dept === "all" || (!!oneDept && !scope.managesDepartment(oneDept)));
 
   const [view, setView] = useState<ScheduleView>(() => {
     if (typeof window === "undefined") return "week";
@@ -486,7 +493,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   // The day/week/month picker belongs to the builder. An employee always gets
   // one week at a time, whatever an earlier session left in local storage.
   // The weekly grid is one week by definition, whoever is looking at it.
-  const effectiveView: ScheduleView = isBuilder && layout !== "grid" ? view : "week";
+  const effectiveView: ScheduleView = isBuilder ? view : "week";
 
   const { rangeStart, rangeEnd, days } = useMemo(() => {
     if (effectiveView === "day") {
@@ -631,7 +638,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("time_off_requests")
-        .select("employee_id, start_date, end_date, kind")
+        .select("id, employee_id, start_date, end_date, kind")
         .eq("company_id", companyId!)
         .eq("status", "approved")
         .lt("start_date", toDayString(rangeEnd))
@@ -751,21 +758,29 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   // placed there by their own department, their position or the department
   // they run — plus the supervisor themself, whatever their role. The database
   // agrees on who they may schedule (`can_schedule()`).
+  // Until the visibility settings land, hold the rows back rather than flash
+  // someone who is about to be taken off the schedule.
   const placed = placeInDepartments(
-    staff.visible((readOnlyAll ? allMembersQ.data : membersQ.data) ?? [], (m) => m.id, "schedule"),
+    staff.isLoading
+      ? []
+      : staff.visible((readOnlyAll ? allMembersQ.data : membersQ.data) ?? [], (m) => m.id, "schedule"),
     teamsQ.data ?? [],
     hintsQ.data,
   );
-  const members =
+  const scoped =
     readOnlyAll || !scope.isSupervisor
       ? placed
       : placed.filter(
           (m) =>
             m.id === user?.id || scope.manages(m.id) || scope.managesDepartment(m.department_id),
         );
-  const teams = readOnlyAll
-    ? (teamsQ.data ?? [])
-    : (teamsQ.data ?? []).filter((d) => scope.managesDepartment(d.id));
+  // One department picked: only the people shown under it.
+  const members = oneDept ? scoped.filter((m) => m.department_id === oneDept) : scoped;
+  const teams = (
+    readOnlyAll
+      ? (teamsQ.data ?? [])
+      : (teamsQ.data ?? []).filter((d) => !scope.isSupervisor || scope.managesDepartment(d.id))
+  ).filter((d) => !oneDept || d.id === oneDept);
   const memberIds = new Set(members.map((m) => m.id));
   const shifts = readOnlyAll
     ? // Everyone's shifts but the ghosts'. The database already holds back
@@ -775,7 +790,60 @@ function CompanyDashboard({ role }: { role: AppRole }) {
       ? (shiftsQ.data ?? []).filter((s) =>
           s.employee_id ? memberIds.has(s.employee_id) : scope.managesDepartment(s.department_id),
         )
-      : (shiftsQ.data ?? []);
+      : role === "employee"
+        ? (shiftsQ.data ?? [])
+        : // An admin's grid: open shifts, and the shifts of people on the
+          // schedule — not of a ghost or a "timecards only" person.
+          (shiftsQ.data ?? []).filter((s) => !s.employee_id || memberIds.has(s.employee_id));
+  // With one department picked, its open shifts only; everyone's are above.
+  const deptShifts = oneDept
+    ? shifts.filter((s) => s.employee_id || s.department_id === oneDept)
+    : shifts;
+
+  // The department dropdown. Shown whenever there is more than one to choose
+  // between — and always to a supervisor, who switches between theirs and the
+  // rest of the company.
+  const allTeams = teamsQ.data ?? [];
+  const departmentPicker: DepartmentPicker | undefined =
+    role === "supervisor"
+      ? {
+          value: dept,
+          onChange: setDept,
+          groups: [
+            {
+              label: t("You can edit"),
+              options: [
+                { value: "mine", label: t("My departments") },
+                ...allTeams
+                  .filter((d) => scope.managesDepartment(d.id))
+                  .map((d) => ({ value: d.id, label: d.name })),
+              ],
+            },
+            {
+              label: t("View only"),
+              options: [
+                { value: "all", label: t("All departments (view only)") },
+                ...allTeams
+                  .filter((d) => !scope.managesDepartment(d.id))
+                  .map((d) => ({ value: d.id, label: t("{name} (view only)", { name: d.name }) })),
+              ],
+            },
+          ],
+        }
+      : allTeams.length > 1
+        ? {
+            value: dept,
+            onChange: setDept,
+            groups: [
+              {
+                options: [
+                  { value: "all", label: t("All departments") },
+                  ...allTeams.map((d) => ({ value: d.id, label: d.name })),
+                ],
+              },
+            ],
+          }
+        : undefined;
 
   if (role === "employee") {
     // `shifts` is already only this person's — the query asked for nothing else.
@@ -784,9 +852,11 @@ function CompanyDashboard({ role }: { role: AppRole }) {
     // walk forward into it.
     // Until the visibility settings land nothing is hidden yet, so hold the
     // roster back rather than flash a name the rule is about to take away.
-    const roster = staff.isLoading
+    const everyone = staff.isLoading
       ? []
       : staff.visible(rosterQ.data ?? [], (m) => m.id, "schedule");
+    // One department picked: its people only. Their own shifts stay listed.
+    const roster = oneDept ? everyone.filter((m) => m.department_id === oneDept) : everyone;
     const names = new Map(roster.map((p) => [p.id, p.full_name]));
     const rosterIds = new Set(roster.map((p) => p.id));
     // Departments with people in them, in the company's order, each listing its
@@ -797,8 +867,14 @@ function CompanyDashboard({ role }: { role: AppRole }) {
     // An open shift has no employee_id, so it is nobody's to hide.
     const shown = (rows: ShiftRow[]) =>
       staff.isLoading ? [] : staff.visible(rows, (s) => s.employee_id ?? "", "schedule");
-    const posted = shown(postedQ.data ?? []);
-    const companyWeek = shown(companyWeekQ.data ?? []);
+    const inDept = (rows: ShiftRow[]) =>
+      oneDept
+        ? rows.filter((s) =>
+            s.employee_id ? rosterIds.has(s.employee_id) : s.department_id === oneDept,
+          )
+        : rows;
+    const posted = inDept(shown(postedQ.data ?? []));
+    const companyWeek = inDept(shown(companyWeekQ.data ?? []));
     const companyTimeOff = (companyTimeOffQ.data ?? []).filter((o) => rosterIds.has(o.employee_id));
     return (
       <EmployeeView
@@ -816,13 +892,22 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         }
         isThisWeek={startOfWeek(anchor).getTime() === startOfWeek(new Date()).getTime()}
         onWeek={(dir) => setAnchor((a) => (dir === 0 ? new Date() : addDays(a, dir * 7)))}
-        layout={layout}
-        onLayout={(l) => void setLayout(l)}
-        layoutSaving={layoutSaving}
         companyName={company.name}
+        departmentPicker={departmentPicker}
       />
     );
   }
+
+  // Everyone this viewer may set "Shows up on" for, before that setting takes
+  // anyone off the grid — so a hidden person can be brought back from here.
+  const visibilityPeople = scope.isSupervisor
+    ? placeInDepartments(membersQ.data ?? [], teamsQ.data ?? [], hintsQ.data).filter(
+        (m) =>
+          m.id !== user?.id && (scope.manages(m.id) || scope.managesDepartment(m.department_id)),
+      )
+    : role === "company_admin"
+      ? (membersQ.data ?? [])
+      : [];
 
   return (
     <div className="space-y-8">
@@ -832,7 +917,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         companyName={company.name}
         members={members}
         teams={teams}
-        shifts={shifts}
+        shifts={deptShifts}
         timeOff={timeOffQ.data ?? []}
         days={days}
         anchor={anchor}
@@ -840,15 +925,60 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         view={effectiveView}
         setView={setView}
         canEdit={canEdit && !readOnlyAll}
-        allDepartments={
-          scope.isSupervisor ? { on: allDepartments, onChange: setAllDepartments } : undefined
+        departmentPicker={departmentPicker}
+        readOnlyReason={
+          readOnlyAll ? t("View only. Pick one of your own departments to make changes.") : undefined
         }
         isLoading={(readOnlyAll ? allMembersQ.isLoading : membersQ.isLoading) || shiftsQ.isLoading}
-        layout={layout}
-        onLayout={(l) => void setLayout(l)}
-        layoutSaving={layoutSaving}
+      />
+      <ScheduleVisibilityPanel
+        companyId={companyId}
+        people={visibilityPeople}
+        excludeAdmins={role !== "company_admin"}
       />
     </div>
+  );
+}
+
+/* ----------------------------- Department picker ----------------------------- */
+
+/** The department dropdown: its value, and the options in labelled groups. */
+interface DepartmentPicker {
+  value: string;
+  onChange: (value: string) => void;
+  groups: { label?: string; options: { value: string; label: string }[] }[];
+}
+
+function DepartmentSelect({ picker }: { picker: DepartmentPicker }) {
+  const t = useT("schedule");
+  return (
+    <label className="inline-flex min-w-0 items-center gap-2">
+      <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <span className="sr-only">{t("Department")}</span>
+      <select
+        value={picker.value}
+        onChange={(e) => picker.onChange(e.target.value)}
+        className="h-9 min-w-0 max-w-[16rem] rounded-md border border-input bg-background px-2 text-sm font-medium shadow-sm"
+      >
+        {picker.groups.map((g, i) =>
+          g.label ? (
+            <optgroup key={i} label={g.label}>
+              {g.options.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </optgroup>
+          ) : (
+            g.options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))
+          ),
+        )}
+      </select>
+    </label>
   );
 }
 
@@ -873,15 +1003,11 @@ function EmployeeView({
   isLoading,
   isThisWeek,
   onWeek,
-  layout,
-  onLayout,
-  layoutSaving,
   companyName,
+  departmentPicker,
 }: {
-  layout: ScheduleLayout;
-  onLayout: (l: ScheduleLayout) => void;
-  layoutSaving: boolean;
   companyName: string;
+  departmentPicker?: DepartmentPicker;
   days: Date[];
   shifts: ShiftRow[];
   /**
@@ -942,54 +1068,6 @@ function EmployeeView({
   // to guess which heading is hiding it.
   const [collapsedWeeks, setCollapsedWeeks] = useState<Set<number>>(new Set());
 
-  // The weekly grid: every published week as the posted sheet, with their own
-  // row pinned to the top of each. Their shifts are on it, so the personal list
-  // the classic layout carries would only be saying the same thing twice.
-  if (layout === "grid") {
-    const longDay = (d: Date) =>
-      d.toLocaleDateString(tag ?? [], { month: "long", day: "numeric", year: "numeric" });
-    return (
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-2xl font-semibold text-foreground">{t("Schedule")}</h2>
-            <p className="text-sm text-muted-foreground">
-              {t("Everything published, week by week. You're at the top of each one.")}
-            </p>
-          </div>
-          <LayoutSwitch layout={layout} onChange={onLayout} disabled={layoutSaving} />
-        </div>
-
-        {postedWeeks.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
-            {isLoading
-              ? t("Loading the schedule…")
-              : t("Nothing has been published yet. It appears here as soon as it is.")}
-          </p>
-        ) : (
-          postedWeeks.map(({ weekStart, days: weekDays }) => {
-            const seven = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-            return (
-              <ScheduleGrid
-                key={weekStart.getTime()}
-                days={seven}
-                shifts={weekDays.flatMap((d) => d.rows)}
-                nameOf={(id) => nameOf(id)}
-                companyName={companyName}
-                rangeLabel={`${longDay(seven[0])} – ${longDay(seven[6])}`}
-                eyebrow={weekStart.getTime() === thisWeekStart ? "This week" : "Coming up"}
-                selfId={selfId}
-                people={people}
-                groups={groups}
-                timeOff={timeOff}
-              />
-            );
-          })
-        )}
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -999,10 +1077,10 @@ function EmployeeView({
             {isThisWeek ? t("This week") : t("Week of")} {fmtDayLabel(days[0])} – {fmtDayLabel(days[6])}
           </p>
         </div>
-        <LayoutSwitch layout={layout} onChange={onLayout} disabled={layoutSaving} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3 shadow-[var(--shadow-card)]">
+        {departmentPicker && <DepartmentSelect picker={departmentPicker} />}
         <Button variant="ghost" size="sm" onClick={() => onWeek(-1)}>
           {t("← Prev week")}
         </Button>
@@ -1213,11 +1291,11 @@ interface BuilderProps {
    * A supervisor's switch between the departments they run (editable) and
    * every department (read-only). Absent for admins, who see everyone anyway.
    */
-  allDepartments?: { on: boolean; onChange: (on: boolean) => void };
+  /** Which department to show; see `DepartmentPicker`. */
+  departmentPicker?: DepartmentPicker;
+  /** Why the grid is read-only, when it is only because of the department picked. */
+  readOnlyReason?: string;
   isLoading: boolean;
-  layout: ScheduleLayout;
-  onLayout: (l: ScheduleLayout) => void;
-  layoutSaving: boolean;
 }
 
 function ScheduleBuilder(props: BuilderProps) {
@@ -1234,10 +1312,8 @@ function ScheduleBuilder(props: BuilderProps) {
     view,
     setView,
     canEdit,
-    allDepartments,
-    layout,
-    onLayout,
-    layoutSaving,
+    departmentPicker,
+    readOnlyReason,
   } = props;
   const t = useT("schedule");
   const tag = useLocaleTag();
@@ -1274,6 +1350,12 @@ function ScheduleBuilder(props: BuilderProps) {
         onPaste: (memberId: string, day: Date) => pasteMutation.mutate({ memberId, day }),
       }
     : undefined;
+
+  /** The grid's tap on a person's day: edit that shift, or add one. */
+  function onEditCell(memberId: string, day: Date, shift: ShiftRow | null) {
+    const m = members.find((x) => x.id === memberId);
+    setEdit({ memberId, memberName: m?.full_name || t("(unnamed)"), day, shift });
+  }
 
   function startPaste(src: PasteSource | null) {
     sel.clear();
@@ -1469,9 +1551,7 @@ function ScheduleBuilder(props: BuilderProps) {
           <p className="text-sm text-muted-foreground">
             {canEdit
               ? t("Click any cell to add or edit a shift.")
-              : allDepartments?.on
-                ? t("Every department, read-only. Switch to My departments to make changes.")
-                : t("Read-only view.")}{" "}
+              : (readOnlyReason ?? t("Read-only view."))}{" "}
             {t("Changes are scoped to {name}.", { name: companyName })}
           </p>
         </div>
@@ -1498,10 +1578,7 @@ function ScheduleBuilder(props: BuilderProps) {
           the one that matters — was the first to go. */}
       <div className="space-y-3 rounded-xl border border-border bg-card p-3 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-center gap-2">
-          <LayoutSwitch layout={layout} onChange={onLayout} disabled={layoutSaving} />
-          {/* Day, week or month is a question for the builder; the weekly grid
-            is one week by definition. */}
-          {layout !== "grid" && (
+          {
             <div className="inline-flex rounded-lg bg-secondary p-1">
               {(["day", "week", "twoweek", "month"] as ScheduleView[]).map((v) => (
                 <button
@@ -1514,7 +1591,7 @@ function ScheduleBuilder(props: BuilderProps) {
                 </button>
               ))}
             </div>
-          )}
+          }
           <div className="hidden h-6 w-px bg-border sm:block" />
           <Button variant="outline" size="sm" onClick={() => setAnchor(new Date())}>
             {t("Today")}
@@ -1528,29 +1605,19 @@ function ScheduleBuilder(props: BuilderProps) {
           <span className="ml-1 text-sm text-muted-foreground">{rangeLabel}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-          {allDepartments && (
-            <div className="inline-flex rounded-lg bg-secondary p-1" role="group">
-              {[
-                { on: false, label: t("My departments") },
-                { on: true, label: t("All departments (read-only)") },
-              ].map((o) => (
-                <button
-                  key={String(o.on)}
-                  type="button"
-                  aria-pressed={allDepartments.on === o.on}
-                  onClick={() => {
-                    sel.clear();
-                    setCopied(null);
-                    setEdit(null);
-                    allDepartments.onChange(o.on);
-                  }}
-                  className={`inline-flex items-center rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${allDepartments.on === o.on ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-                >
-                  {o.on && <Eye className="mr-1.5 h-3.5 w-3.5" />}
-                  {o.label}
-                </button>
-              ))}
-            </div>
+          {departmentPicker && (
+            <DepartmentSelect
+              picker={{
+                ...departmentPicker,
+                onChange: (v) => {
+                  // A selection or a paste belongs to the rows it was made on.
+                  sel.clear();
+                  setCopied(null);
+                  setEdit(null);
+                  departmentPicker.onChange(v);
+                },
+              }}
+            />
           )}
           {teams.length > 0 && (
             <Button
@@ -1566,7 +1633,7 @@ function ScheduleBuilder(props: BuilderProps) {
               {groupByTeamOn ? t("Departments on") : t("Group by department")}
             </Button>
           )}
-          {canEdit && !sel.active && layout !== "grid" && (
+          {canEdit && !sel.active && (
             <Button
               variant="outline"
               size="sm"
@@ -1651,7 +1718,7 @@ function ScheduleBuilder(props: BuilderProps) {
         </div>
       </div>
 
-      {canEdit && layout !== "grid" && (
+      {canEdit && (
         <EraseSelectionBar
           selection={sel}
           shifts={shifts}
@@ -1659,7 +1726,7 @@ function ScheduleBuilder(props: BuilderProps) {
         />
       )}
 
-      {canEdit && layout !== "grid" && (
+      {canEdit && (
         <ShiftTemplatesBar
           companyId={companyId}
           activeTemplateId={copied?.template_id ?? null}
@@ -1667,7 +1734,7 @@ function ScheduleBuilder(props: BuilderProps) {
         />
       )}
 
-      {canEdit && copied && layout !== "grid" && (
+      {canEdit && copied && (
         <div className="sticky top-16 z-[5] flex flex-wrap items-center gap-3 rounded-xl border border-primary/40 bg-primary-soft px-4 py-3 shadow-[var(--shadow-card)]">
           <ClipboardPaste className="h-4 w-4 shrink-0 text-primary" />
           <div className="min-w-0 flex-1 text-sm">
@@ -1704,295 +1771,74 @@ function ScheduleBuilder(props: BuilderProps) {
         isOff={isOffOn}
       />
 
-      {/* The weekly grid is a reading surface, not an editing one: the builder's
-          cells are where shifts are added and changed. Drafts are on it and
-          marked, because a manager needs to see the week they are about to
-          publish, not only the one already out. */}
-      {layout === "grid" && (
-        <div className="space-y-2">
-          <ScheduleGrid
-            days={days}
-            shifts={shifts.filter(
-              (s) => !s.employee_id || members.some((m) => m.id === s.employee_id),
-            )}
-            nameOf={(id) => members.find((m) => m.id === id)?.full_name || t("Unnamed")}
-            companyName={companyName}
-            rangeLabel={rangeLabel}
-            eyebrow={
-              days[0].toDateString() === startOfWeek(new Date()).toDateString()
-                ? "This week"
-                : "Week of"
-            }
-            showDrafts
-            people={members.map((m) => m.id)}
-            groups={groups?.map((g) => ({
-              id: g.id,
-              name: g.name,
-              memberIds: g.members.map((m) => m.id),
-            }))}
-            timeOff={props.timeOff.filter((o) => members.some((m) => m.id === o.employee_id))}
-            emptyText={t("Nobody is scheduled this week yet.")}
-          />
-          <p className="text-xs text-muted-foreground">
-            {t("Read-only. Switch to Classic to add or change shifts.")}
-          </p>
-        </div>
-      )}
-
-      {layout !== "grid" && view === "day" && (
+      {view === "day" && (
         <DayView {...props} groups={groups} onEdit={setEdit} paste={paste} />
       )}
-      {layout !== "grid" && view === "week" && (
-        <GridView
-          {...props}
-          groups={groups}
-          onEdit={setEdit}
-          dayCount={7}
-          selection={canEdit ? sel : undefined}
-          paste={paste}
+      {/* Week and 2-Week are the weekly grid itself — the posted sheet — and
+          also where shifts are added, edited, picked and pasted. */}
+      {(view === "week" || view === "twoweek") && (
+        <ScheduleGrid
+          days={days}
+          shifts={shifts}
+          nameOf={(id) => members.find((m) => m.id === id)?.full_name || t("Unnamed")}
+          subtitleOf={(id) => members.find((m) => m.id === id)?.position}
+          companyName={companyName}
+          rangeLabel={rangeLabel}
+          eyebrow={
+            days[0].toDateString() === startOfWeek(new Date()).toDateString()
+              ? "This week"
+              : "Week of"
+          }
+          showDrafts
+          people={members.map((m) => m.id)}
+          groups={groups?.map((g) => ({
+            id: g.id,
+            name: g.name,
+            memberIds: g.members.map((m) => m.id),
+          }))}
+          timeOff={props.timeOff.filter((o) => members.some((m) => m.id === o.employee_id))}
+          isLoading={props.isLoading}
+          emptyText={t("No team members yet.")}
+          editing={
+            canEdit
+              ? {
+                  picking: sel.active,
+                  paste: paste ? { pending: paste.pending } : null,
+                  isShiftMarked: (s) => sel.shifts.has(s.id),
+                  isDayPicked: (d) => sel.days.has(toDayString(d)),
+                  onDayHeader: (d) => sel.toggleDay(toDayString(d)),
+                  onShift: (memberId, day, s) => {
+                    if (sel.active) {
+                      sel.toggleShift(s.id);
+                      return;
+                    }
+                    const shift = shifts.find((x) => x.id === s.id) ?? null;
+                    onEditCell(memberId, day, shift);
+                  },
+                  onEmpty: (memberId, day) => {
+                    if (paste) {
+                      if (!isOffOn(memberId, day)) paste.onPaste(memberId, day);
+                      return;
+                    }
+                    onEditCell(memberId, day, null);
+                  },
+                }
+              : undefined
+          }
         />
       )}
-      {layout !== "grid" && view === "twoweek" && (
-        <GridView
-          {...props}
-          groups={groups}
-          onEdit={setEdit}
-          dayCount={14}
-          selection={canEdit ? sel : undefined}
-          paste={paste}
-        />
-      )}
-      {layout !== "grid" && view === "month" && <MonthView {...props} onEdit={setEdit} />}
+      {view === "month" && <MonthView {...props} onEdit={setEdit} />}
 
       <ShiftEditor
         target={edit}
         companyId={companyId}
         memberShifts={(edit && shifts.filter((s) => s.employee_id === edit.memberId)) || []}
+        member={edit ? members.find((m) => m.id === edit.memberId) : undefined}
+        timeOff={props.timeOff}
+        role={role}
         onClose={() => setEdit(null)}
         onCopy={startCopy}
       />
-    </div>
-  );
-}
-
-/* ----------------------------- Grid view (week / 2-week) ----------------------------- */
-
-function GridView({
-  members,
-  groups,
-  shifts,
-  timeOff,
-  days,
-  canEdit,
-  isLoading,
-  onEdit,
-  dayCount,
-  selection,
-  paste,
-}: BuilderProps & {
-  groups: TeamGroup[] | null;
-  onEdit: (t: EditTarget) => void;
-  dayCount: 7 | 14;
-  selection?: ScheduleSelection;
-  paste?: PasteMode;
-}) {
-  // Picking is a mode the Select button turns on; outside it a tap edits.
-  const picking = !!selection?.active;
-  const t = useT("schedule");
-  const tag = useLocaleTag();
-  const grid = useMemo(() => {
-    const m = new Map<string, (ShiftRow | null)[]>();
-    for (const member of members) m.set(member.id, new Array(dayCount).fill(null));
-    for (const s of shifts) {
-      const start = new Date(s.starts_at);
-      const idx = Math.floor((start.getTime() - days[0].getTime()) / 86400000);
-      if (idx < 0 || idx >= dayCount) continue;
-      // Open shifts have no employee_id, so they belong to no row in this grid.
-      const row = s.employee_id ? m.get(s.employee_id) : undefined;
-      if (!row) continue;
-      row[idx] = s;
-    }
-    return m;
-  }, [members, shifts, days, dayCount]);
-
-  const memberCol = dayCount === 14 ? 160 : 180;
-  const minW = dayCount === 14 ? 1200 : 780;
-  const dayMin = dayCount === 14 ? 70 : 90;
-
-  return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-[var(--shadow-card)]">
-      <div style={{ minWidth: `${minW}px` }}>
-        <div
-          className="grid border-b border-border bg-secondary/40"
-          style={{
-            gridTemplateColumns: `${memberCol}px repeat(${dayCount}, minmax(${dayMin}px, 1fr))`,
-          }}
-        >
-          <div className="px-3 py-3 text-sm font-semibold text-foreground">
-            {groups
-              ? `${groups.length === 1 ? t("1 department") : t("{n} departments", { n: groups.length })} · ${members.length}`
-              : t("Team ({n})", { n: members.length })}
-          </div>
-          {days.map((d, i) => {
-            const today = new Date().toDateString() === d.toDateString();
-            const weekDivider = dayCount === 14 && i === 7;
-            const dayKey = toDayString(d);
-            const picked = selection?.days.has(dayKey) ?? false;
-            return (
-              <button
-                type="button"
-                key={d.toISOString()}
-                disabled={!picking}
-                onClick={() => selection?.toggleDay(dayKey)}
-                title={picking ? t("Click to pick this whole day") : undefined}
-                className={`px-1 py-3 text-center text-[11px] font-semibold ${today ? "text-primary" : "text-foreground"} ${weekDivider ? "border-l-2 border-primary/30" : ""} ${picked ? "bg-primary/20 ring-1 ring-inset ring-primary" : ""}`}
-              >
-                <div className="uppercase tracking-wide text-muted-foreground">
-                  {d.toLocaleDateString(tag ?? [], { weekday: "short" })}
-                </div>
-                <div
-                  className={
-                    today
-                      ? "mt-0.5 inline-block rounded-full border border-primary px-1.5"
-                      : "mt-0.5"
-                  }
-                >
-                  {d.getDate()}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {isLoading ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("Loading schedule…")}</p>
-        ) : members.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-            {t("No team members yet.")}
-          </p>
-        ) : (
-          (groups ?? [{ id: NO_TEAM, name: "", members }]).map((group) => (
-            <div key={group.id}>
-              {groups && (
-                <div className="flex items-center justify-between gap-2 border-t border-border bg-secondary/60 px-3 py-1.5">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-foreground">
-                    {group.name}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">{group.members.length}</span>
-                </div>
-              )}
-              {group.members.map((m) => {
-                const row = grid.get(m.id) ?? new Array(dayCount).fill(null);
-                return (
-                  <div
-                    key={m.id}
-                    className="grid border-t border-border"
-                    style={{
-                      gridTemplateColumns: `${memberCol}px repeat(${dayCount}, minmax(${dayMin}px, 1fr))`,
-                    }}
-                  >
-                    <div className="flex items-center gap-2 px-3 py-3">
-                      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
-                        {m.full_name
-                          .split(" ")
-                          .map((p) => p[0])
-                          .join("")
-                          .slice(0, 2)
-                          .toUpperCase() || "?"}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {m.full_name || t("(unnamed)")}
-                        </p>
-                        {m.position && (
-                          <p className="truncate text-xs text-muted-foreground">{m.position}</p>
-                        )}
-                      </div>
-                    </div>
-                    {row.map((s, i) => {
-                      const weekDivider = dayCount === 14 && i === 7;
-                      const pickedShift = !!s && (selection?.shifts.has(s.id) ?? false);
-                      const pickedDay = selection?.days.has(toDayString(days[i])) ?? false;
-                      const marked = pickedShift || (pickedDay && !!s);
-                      const off = timeOffOn(timeOff, m.id, days[i]);
-                      return (
-                        <button
-                          key={i}
-                          type="button"
-                          disabled={
-                            !canEdit ||
-                            (picking && !s) ||
-                            // A paste never lands on someone's approved day off.
-                            (!!paste && !s && (paste.pending || !!off))
-                          }
-                          onClick={() => {
-                            if (!canEdit) return;
-                            // In Select mode a tap adds or removes the shift.
-                            if (picking) {
-                              if (s) selection?.toggleShift(s.id);
-                              return;
-                            }
-                            // With a shift copied, an empty day takes the paste.
-                            if (paste && !s) {
-                              if (!off) paste.onPaste(m.id, days[i]);
-                              return;
-                            }
-                            onEdit({
-                              memberId: m.id,
-                              memberName: m.full_name || t("(unnamed)"),
-                              day: days[i],
-                              shift: s,
-                            });
-                          }}
-                          title={
-                            s
-                              ? picking
-                                ? t("Click to pick this shift")
-                                : t("Click to edit this shift")
-                              : paste && !off
-                                ? t("Paste the copied shift here")
-                                : off
-                                ? t("{name} is off ({kind}) this day", {
-                                    name: m.full_name || t("This employee"),
-                                    kind: timeOffLabel(off).toLowerCase(),
-                                  })
-                                : t("Click to add a shift")
-                          }
-                          className={`group relative border-l border-border p-1 text-left transition-colors enabled:hover:bg-primary-soft/40 disabled:cursor-default ${weekDivider ? "border-l-2 border-primary/30" : ""} ${marked ? "bg-primary/15 ring-1 ring-inset ring-primary" : ""}`}
-                        >
-                          {s ? (
-                            <div
-                              className={`rounded-md px-1.5 py-1 text-[10px] leading-tight ${shiftColorClass(s.color)}`}
-                            >
-                              <p className="font-semibold">
-                                {fmtTime(new Date(s.starts_at))}–{fmtTime(new Date(s.ends_at))}
-                              </p>
-                              {s.position && <p className="truncate opacity-90">{s.position}</p>}
-                              {!s.published && <p className="opacity-90">{t("draft")}</p>}
-                              {off && <p className="font-semibold">⚠ {timeOffLabel(off)}</p>}
-                            </div>
-                          ) : off ? (
-                            <TimeOffChip off={off} />
-                          ) : paste && !picking ? (
-                            // Shown without hovering, since phones have no hover.
-                            <div className="grid h-full min-h-10 place-items-center rounded-md border border-dashed border-primary/50 text-primary">
-                              <ClipboardPaste className="h-4 w-4" />
-                            </div>
-                          ) : canEdit ? (
-                            <div className="grid h-full min-h-10 place-items-center rounded-md border border-dashed border-transparent text-muted-foreground opacity-0 transition-opacity group-hover:border-primary/40 group-hover:opacity-100">
-                              <Plus className="h-4 w-4" />
-                            </div>
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
-          ))
-        )}
-      </div>
     </div>
   );
 }
@@ -2265,24 +2111,48 @@ function ShiftEditor({
   target,
   companyId,
   memberShifts,
+  member,
+  timeOff,
+  role,
   onClose,
   onCopy,
 }: {
   target: EditTarget | null;
   companyId: string;
   memberShifts: ShiftRow[];
+  member: MemberRow | undefined;
+  timeOff: TimeOffRow[];
+  role: AppRole;
   onClose: () => void;
   onCopy: (s: ShiftRow) => void;
 }) {
+  // "Mark time off" swaps the shift form for the time-off one, in the same window.
+  const [markingOff, setMarkingOff] = useState(false);
+  useEffect(() => setMarkingOff(false), [target]);
   return (
     <Dialog open={!!target} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        {target && (
+        {target && markingOff && (
+          <MarkTimeOffForm
+            memberId={target.memberId}
+            memberName={target.memberName}
+            day={target.day}
+            existing={timeOffOn(timeOff, target.memberId, target.day)}
+            isAdmin={role === "company_admin"}
+            onBack={() => setMarkingOff(false)}
+            onDone={onClose}
+          />
+        )}
+        {target && !markingOff && (
           <ShiftEditorForm
+            onMarkOff={() => setMarkingOff(true)}
             key={`${target.memberId}-${target.day.toISOString()}`}
             target={target}
             companyId={companyId}
             memberShifts={memberShifts}
+            member={member}
+            timeOff={timeOff}
+            role={role}
             onClose={onClose}
             onCopy={onCopy}
           />
@@ -2293,15 +2163,23 @@ function ShiftEditor({
 }
 
 function ShiftEditorForm({
+  onMarkOff,
   target,
   companyId,
   memberShifts,
+  member,
+  timeOff,
+  role,
   onClose,
   onCopy,
 }: {
+  onMarkOff: () => void;
   target: EditTarget;
   companyId: string;
   memberShifts: ShiftRow[];
+  member: MemberRow | undefined;
+  timeOff: TimeOffRow[];
+  role: AppRole;
   onClose: () => void;
   onCopy: (s: ShiftRow) => void;
 }) {
@@ -2368,23 +2246,14 @@ function ShiftEditorForm({
     ? [...applyDays].sort((a, b) => a - b).map((w) => w - clickedWeekday)
     : [0];
 
-  const [position, setPosition] = useState(target.shift?.position ?? "");
-  const [positionId, setPositionId] = useState<string>(target.shift?.position_id ?? "");
+  // The position is the employee's own, never picked here: the database
+  // gives every shift the position on the person's membership
+  // (shift_takes_employee_position). Someone without one keeps what the shift had.
+  const position = member?.position || target.shift?.position || "";
+  const positionId = member?.position_id || target.shift?.position_id || "";
   const [color, setColor] = useState<string>(target.shift?.color ?? SHIFT_COLORS[0].key);
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const positionsQ = useQuery({
-    queryKey: ["positions", companyId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("positions")
-        .select("id, name")
-        .eq("company_id", companyId)
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as { id: string; name: string }[];
-    },
-  });
 
   // Only the time range is validated locally, for instant feedback. Everything
   // else — double-booking, approved time off, stated availability, position
@@ -2501,7 +2370,8 @@ function ShiftEditorForm({
       <DialogHeader>
         <DialogTitle>{target.shift ? t("Edit shift") : t("Add shift")}</DialogTitle>
         <DialogDescription>
-          {target.memberName} · {fmtDayLabel(target.day)}
+          {target.memberName}
+          {position ? ` · ${position}` : ""} · {fmtDayLabel(target.day)}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4 py-2">
@@ -2539,37 +2409,6 @@ function ShiftEditorForm({
           <p className="text-xs text-muted-foreground">
             {t("Filled in from the start and length — change it directly and the length updates instead.")}
           </p>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="pos">{t("Position")}</Label>
-          {(positionsQ.data ?? []).length > 0 ? (
-            <select
-              id="pos"
-              className="h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
-              value={positionId}
-              onChange={(e) => {
-                const id = e.target.value;
-                setPositionId(id);
-                // Keep the legacy free-text column in step so existing grid,
-                // report and trade views keep rendering a readable label.
-                setPosition((positionsQ.data ?? []).find((p) => p.id === id)?.name ?? "");
-              }}
-            >
-              <option value="">{t("— none —")}</option>
-              {(positionsQ.data ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <Input
-              id="pos"
-              value={position}
-              onChange={(e) => setPosition(e.target.value)}
-              placeholder={t("e.g. Traffic / Parking")}
-            />
-          )}
         </div>
         <div className="space-y-1.5">
           <Label>{t("Color")}</Label>
@@ -2679,6 +2518,9 @@ function ShiftEditorForm({
             {serverError}
           </p>
         )}
+        <Button type="button" variant="outline" className="w-full" onClick={onMarkOff}>
+          <Plane className="h-4 w-4" /> {t("Mark time off — vacation, family leave, training…")}
+        </Button>
       </div>
       <DialogFooter className="flex-row justify-between sm:justify-between">
         <div className="flex gap-1">

@@ -312,6 +312,7 @@ export const timecards: Record<string, string> = {
   // Absences on the time card
   Sick: "Enfermedad",
   "Family leave": "Licencia familiar",
+  "Training": "Capacitación",
   Vacation: "Vacaciones",
   Personal: "Personal",
   "Day off": "Día libre",

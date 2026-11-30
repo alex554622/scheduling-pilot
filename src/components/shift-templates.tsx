@@ -1,6 +1,12 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { Check, ChevronDown, Loader2, Pencil, Plus, Trash2, Users, X } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -76,6 +82,7 @@ export function ShiftTemplatesBar({
   const t = useT("schedule");
   const positions = usePositions(companyId);
   const [editing, setEditing] = useState<Partial<TemplateRow> | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const templatesQ = useQuery({
     queryKey: ["shift_templates", companyId],
@@ -95,6 +102,11 @@ export function ShiftTemplatesBar({
   const templates = templatesQ.data ?? [];
   const positionName = (id: string | null) =>
     (id && positions.data?.find((p) => p.id === id)?.name) || "";
+  const active = templates.find((tpl) => tpl.id === activeTemplateId) ?? null;
+  const timeRange = (tpl: TemplateRow) => {
+    const start = timeToMinutes(tpl.start_time);
+    return `${fmtMinutes(start)}–${fmtMinutes(start + templateDuration(tpl))}`;
+  };
 
   function pick(tpl: TemplateRow) {
     if (tpl.id === activeTemplateId) return onPick(null);
@@ -109,7 +121,7 @@ export function ShiftTemplatesBar({
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground">{t("Shift templates")}</p>
           <p className="text-xs text-muted-foreground">
-            {t("Tap one, then tap days to paste it — or give it to several people at once.")}
+            {t("Pick one, then tap days to paste it — or give it to several people at once.")}
           </p>
         </div>
         <Button
@@ -130,42 +142,88 @@ export function ShiftTemplatesBar({
           {t("No templates yet. Save shift times you use a lot, like “Morning 8–4”.")}
         </p>
       ) : (
-        <div className="flex flex-wrap gap-2">
-          {templates.map((tpl) => {
-            const active = tpl.id === activeTemplateId;
-            const start = timeToMinutes(tpl.start_time);
-            return (
-              <div
-                key={tpl.id}
-                className={`inline-flex items-stretch overflow-hidden rounded-lg ${shiftColorClass(tpl.color)} ${active ? "ring-2 ring-foreground ring-offset-2 ring-offset-card" : ""}`}
+        // One menu instead of a wall of buttons: the schedule stays in view.
+        <div className="flex items-center gap-2">
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className={`flex h-10 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border px-3 text-left text-sm ${active ? shiftColorClass(active.color) : "border-input bg-background text-foreground"}`}
               >
-                <button
-                  type="button"
-                  onClick={() => pick(tpl)}
-                  aria-pressed={active}
-                  title={active ? t("Tap again to stop pasting") : t("Tap to paste this template")}
-                  className="px-3 py-1.5 text-left text-xs leading-tight"
-                >
-                  <span className="block font-semibold">{tpl.name}</span>
-                  <span className="block opacity-90">
-                    {fmtMinutes(start)}–{fmtMinutes(start + templateDuration(tpl))}
-                    {tpl.position_id && positionName(tpl.position_id)
-                      ? ` · ${positionName(tpl.position_id)}`
-                      : ""}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditing(tpl)}
-                  title={t("Edit template")}
-                  aria-label={t("Edit template")}
-                  className="border-l border-current/20 px-2 opacity-80 hover:opacity-100"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            );
-          })}
+                <span className="min-w-0 truncate">
+                  {active ? (
+                    <>
+                      <span className="font-semibold">{active.name}</span>
+                      <span className="opacity-90"> · {timeRange(active)}</span>
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      {t("Pick a template ({n})", { n: templates.length })}
+                    </span>
+                  )}
+                </span>
+                <ChevronDown className="h-4 w-4 shrink-0 opacity-70" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              className="max-h-[60vh] w-[var(--radix-dropdown-menu-trigger-width)] min-w-72 overflow-y-auto"
+            >
+              {templates.map((tpl) => {
+                const on = tpl.id === activeTemplateId;
+                // The pencil edits; it must not also pick the template.
+                const stop = (e: React.SyntheticEvent) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                };
+                return (
+                  <DropdownMenuItem
+                    key={tpl.id}
+                    onSelect={() => pick(tpl)}
+                    className={`flex items-center gap-2 py-2 ${on ? "bg-accent" : ""}`}
+                  >
+                    <span className={`h-3 w-3 shrink-0 rounded-full ${shiftColorClass(tpl.color)}`} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{tpl.name}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {timeRange(tpl)}
+                        {tpl.position_id && positionName(tpl.position_id)
+                          ? ` · ${positionName(tpl.position_id)}`
+                          : ""}
+                      </span>
+                    </span>
+                    {on && <Check className="h-4 w-4 shrink-0" />}
+                    <button
+                      type="button"
+                      title={t("Edit template")}
+                      aria-label={t("Edit template")}
+                      className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      onPointerDown={stop}
+                      onPointerUp={stop}
+                      onClick={(e) => {
+                        stop(e);
+                        setMenuOpen(false);
+                        setEditing(tpl);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {active && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onPick(null)}
+              title={t("Stop pasting")}
+              aria-label={t("Stop pasting")}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       )}
 
