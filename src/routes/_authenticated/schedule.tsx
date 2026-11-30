@@ -43,7 +43,7 @@ import { ScheduleCopyPaste } from "@/components/schedule-copy-paste";
 import { CopyLastWeekButton } from "@/components/copy-last-week";
 import { ApplyToManyDialog, ShiftTemplatesBar, sourceSummary } from "@/components/shift-templates";
 import { shiftFromSource, sourceFromShift, type PasteSource } from "@/lib/paste-source";
-import { LayoutSwitch, ScheduleGrid } from "@/components/schedule-grid";
+import { ScheduleGrid } from "@/components/schedule-grid";
 import { sheetLegend, sheetTime, shortName } from "@/lib/sheet-format";
 import {
   DropdownMenu,
@@ -52,7 +52,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useScheduleLayout, type ScheduleLayout } from "@/lib/schedule-layout";
 import { EraseSelectionBar } from "@/components/erase-days";
 import { useScheduleSelection, type ScheduleSelection } from "@/lib/day-selection";
 import { toDayString } from "@/lib/day-string";
@@ -456,8 +455,6 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   // which colleagues an employee is shown. It applies to the posted roster
   // exactly as it does to the dashboard list.
   const staff = useStaffVisibility();
-  // Classic screens or the weekly grid — each person's own choice.
-  const { layout, setLayout, saving: layoutSaving } = useScheduleLayout();
   const companyId = profile?.company_id;
   // A supervisor builds the schedule for their own departments only. The
   // database enforces it (shifts_manage); this keeps everyone else off the grid.
@@ -491,7 +488,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   // The day/week/month picker belongs to the builder. An employee always gets
   // one week at a time, whatever an earlier session left in local storage.
   // The weekly grid is one week by definition, whoever is looking at it.
-  const effectiveView: ScheduleView = isBuilder && layout !== "grid" ? view : "week";
+  const effectiveView: ScheduleView = isBuilder ? view : "week";
 
   const { rangeStart, rangeEnd, days } = useMemo(() => {
     if (effectiveView === "day") {
@@ -829,9 +826,6 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         }
         isThisWeek={startOfWeek(anchor).getTime() === startOfWeek(new Date()).getTime()}
         onWeek={(dir) => setAnchor((a) => (dir === 0 ? new Date() : addDays(a, dir * 7)))}
-        layout={layout}
-        onLayout={(l) => void setLayout(l)}
-        layoutSaving={layoutSaving}
         companyName={company.name}
       />
     );
@@ -868,9 +862,6 @@ function CompanyDashboard({ role }: { role: AppRole }) {
           scope.isSupervisor ? { on: allDepartments, onChange: setAllDepartments } : undefined
         }
         isLoading={(readOnlyAll ? allMembersQ.isLoading : membersQ.isLoading) || shiftsQ.isLoading}
-        layout={layout}
-        onLayout={(l) => void setLayout(l)}
-        layoutSaving={layoutSaving}
       />
       <ScheduleVisibilityPanel
         companyId={companyId}
@@ -902,14 +893,8 @@ function EmployeeView({
   isLoading,
   isThisWeek,
   onWeek,
-  layout,
-  onLayout,
-  layoutSaving,
   companyName,
 }: {
-  layout: ScheduleLayout;
-  onLayout: (l: ScheduleLayout) => void;
-  layoutSaving: boolean;
   companyName: string;
   days: Date[];
   shifts: ShiftRow[];
@@ -971,54 +956,6 @@ function EmployeeView({
   // to guess which heading is hiding it.
   const [collapsedWeeks, setCollapsedWeeks] = useState<Set<number>>(new Set());
 
-  // The weekly grid: every published week as the posted sheet, with their own
-  // row pinned to the top of each. Their shifts are on it, so the personal list
-  // the classic layout carries would only be saying the same thing twice.
-  if (layout === "grid") {
-    const longDay = (d: Date) =>
-      d.toLocaleDateString(tag ?? [], { month: "long", day: "numeric", year: "numeric" });
-    return (
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-2xl font-semibold text-foreground">{t("Schedule")}</h2>
-            <p className="text-sm text-muted-foreground">
-              {t("Everything published, week by week. You're at the top of each one.")}
-            </p>
-          </div>
-          <LayoutSwitch layout={layout} onChange={onLayout} disabled={layoutSaving} />
-        </div>
-
-        {postedWeeks.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
-            {isLoading
-              ? t("Loading the schedule…")
-              : t("Nothing has been published yet. It appears here as soon as it is.")}
-          </p>
-        ) : (
-          postedWeeks.map(({ weekStart, days: weekDays }) => {
-            const seven = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-            return (
-              <ScheduleGrid
-                key={weekStart.getTime()}
-                days={seven}
-                shifts={weekDays.flatMap((d) => d.rows)}
-                nameOf={(id) => nameOf(id)}
-                companyName={companyName}
-                rangeLabel={`${longDay(seven[0])} – ${longDay(seven[6])}`}
-                eyebrow={weekStart.getTime() === thisWeekStart ? "This week" : "Coming up"}
-                selfId={selfId}
-                people={people}
-                groups={groups}
-                timeOff={timeOff}
-              />
-            );
-          })
-        )}
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -1028,7 +965,6 @@ function EmployeeView({
             {isThisWeek ? t("This week") : t("Week of")} {fmtDayLabel(days[0])} – {fmtDayLabel(days[6])}
           </p>
         </div>
-        <LayoutSwitch layout={layout} onChange={onLayout} disabled={layoutSaving} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3 shadow-[var(--shadow-card)]">
@@ -1244,9 +1180,6 @@ interface BuilderProps {
    */
   allDepartments?: { on: boolean; onChange: (on: boolean) => void };
   isLoading: boolean;
-  layout: ScheduleLayout;
-  onLayout: (l: ScheduleLayout) => void;
-  layoutSaving: boolean;
 }
 
 function ScheduleBuilder(props: BuilderProps) {
@@ -1264,9 +1197,6 @@ function ScheduleBuilder(props: BuilderProps) {
     setView,
     canEdit,
     allDepartments,
-    layout,
-    onLayout,
-    layoutSaving,
   } = props;
   const t = useT("schedule");
   const tag = useLocaleTag();
@@ -1303,6 +1233,12 @@ function ScheduleBuilder(props: BuilderProps) {
         onPaste: (memberId: string, day: Date) => pasteMutation.mutate({ memberId, day }),
       }
     : undefined;
+
+  /** The grid's tap on a person's day: edit that shift, or add one. */
+  function onEditCell(memberId: string, day: Date, shift: ShiftRow | null) {
+    const m = members.find((x) => x.id === memberId);
+    setEdit({ memberId, memberName: m?.full_name || t("(unnamed)"), day, shift });
+  }
 
   function startPaste(src: PasteSource | null) {
     sel.clear();
@@ -1527,10 +1463,7 @@ function ScheduleBuilder(props: BuilderProps) {
           the one that matters — was the first to go. */}
       <div className="space-y-3 rounded-xl border border-border bg-card p-3 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-center gap-2">
-          <LayoutSwitch layout={layout} onChange={onLayout} disabled={layoutSaving} />
-          {/* Day, week or month is a question for the builder; the weekly grid
-            is one week by definition. */}
-          {layout !== "grid" && (
+          {
             <div className="inline-flex rounded-lg bg-secondary p-1">
               {(["day", "week", "twoweek", "month"] as ScheduleView[]).map((v) => (
                 <button
@@ -1543,7 +1476,7 @@ function ScheduleBuilder(props: BuilderProps) {
                 </button>
               ))}
             </div>
-          )}
+          }
           <div className="hidden h-6 w-px bg-border sm:block" />
           <Button variant="outline" size="sm" onClick={() => setAnchor(new Date())}>
             {t("Today")}
@@ -1595,7 +1528,7 @@ function ScheduleBuilder(props: BuilderProps) {
               {groupByTeamOn ? t("Departments on") : t("Group by department")}
             </Button>
           )}
-          {canEdit && !sel.active && layout !== "grid" && (
+          {canEdit && !sel.active && (
             <Button
               variant="outline"
               size="sm"
@@ -1680,7 +1613,7 @@ function ScheduleBuilder(props: BuilderProps) {
         </div>
       </div>
 
-      {canEdit && layout !== "grid" && (
+      {canEdit && (
         <EraseSelectionBar
           selection={sel}
           shifts={shifts}
@@ -1688,7 +1621,7 @@ function ScheduleBuilder(props: BuilderProps) {
         />
       )}
 
-      {canEdit && layout !== "grid" && (
+      {canEdit && (
         <ShiftTemplatesBar
           companyId={companyId}
           activeTemplateId={copied?.template_id ?? null}
@@ -1696,7 +1629,7 @@ function ScheduleBuilder(props: BuilderProps) {
         />
       )}
 
-      {canEdit && copied && layout !== "grid" && (
+      {canEdit && copied && (
         <div className="sticky top-16 z-[5] flex flex-wrap items-center gap-3 rounded-xl border border-primary/40 bg-primary-soft px-4 py-3 shadow-[var(--shadow-card)]">
           <ClipboardPaste className="h-4 w-4 shrink-0 text-primary" />
           <div className="min-w-0 flex-1 text-sm">
@@ -1733,65 +1666,63 @@ function ScheduleBuilder(props: BuilderProps) {
         isOff={isOffOn}
       />
 
-      {/* The weekly grid is a reading surface, not an editing one: the builder's
-          cells are where shifts are added and changed. Drafts are on it and
-          marked, because a manager needs to see the week they are about to
-          publish, not only the one already out. */}
-      {layout === "grid" && (
-        <div className="space-y-2">
-          <ScheduleGrid
-            days={days}
-            shifts={shifts.filter(
-              (s) => !s.employee_id || members.some((m) => m.id === s.employee_id),
-            )}
-            nameOf={(id) => members.find((m) => m.id === id)?.full_name || t("Unnamed")}
-            companyName={companyName}
-            rangeLabel={rangeLabel}
-            eyebrow={
-              days[0].toDateString() === startOfWeek(new Date()).toDateString()
-                ? "This week"
-                : "Week of"
-            }
-            showDrafts
-            people={members.map((m) => m.id)}
-            groups={groups?.map((g) => ({
-              id: g.id,
-              name: g.name,
-              memberIds: g.members.map((m) => m.id),
-            }))}
-            timeOff={props.timeOff.filter((o) => members.some((m) => m.id === o.employee_id))}
-            emptyText={t("Nobody is scheduled this week yet.")}
-          />
-          <p className="text-xs text-muted-foreground">
-            {t("Read-only. Switch to Classic to add or change shifts.")}
-          </p>
-        </div>
-      )}
-
-      {layout !== "grid" && view === "day" && (
+      {view === "day" && (
         <DayView {...props} groups={groups} onEdit={setEdit} paste={paste} />
       )}
-      {layout !== "grid" && view === "week" && (
-        <GridView
-          {...props}
-          groups={groups}
-          onEdit={setEdit}
-          dayCount={7}
-          selection={canEdit ? sel : undefined}
-          paste={paste}
+      {/* Week and 2-Week are the weekly grid itself — the posted sheet — and
+          also where shifts are added, edited, picked and pasted. */}
+      {(view === "week" || view === "twoweek") && (
+        <ScheduleGrid
+          days={days}
+          shifts={shifts}
+          nameOf={(id) => members.find((m) => m.id === id)?.full_name || t("Unnamed")}
+          subtitleOf={(id) => members.find((m) => m.id === id)?.position}
+          companyName={companyName}
+          rangeLabel={rangeLabel}
+          eyebrow={
+            days[0].toDateString() === startOfWeek(new Date()).toDateString()
+              ? "This week"
+              : "Week of"
+          }
+          showDrafts
+          people={members.map((m) => m.id)}
+          groups={groups?.map((g) => ({
+            id: g.id,
+            name: g.name,
+            memberIds: g.members.map((m) => m.id),
+          }))}
+          timeOff={props.timeOff.filter((o) => members.some((m) => m.id === o.employee_id))}
+          isLoading={props.isLoading}
+          emptyText={t("No team members yet.")}
+          editing={
+            canEdit
+              ? {
+                  picking: sel.active,
+                  paste: paste ? { pending: paste.pending } : null,
+                  isShiftMarked: (s) => sel.shifts.has(s.id),
+                  isDayPicked: (d) => sel.days.has(toDayString(d)),
+                  onDayHeader: (d) => sel.toggleDay(toDayString(d)),
+                  onShift: (memberId, day, s) => {
+                    if (sel.active) {
+                      sel.toggleShift(s.id);
+                      return;
+                    }
+                    const shift = shifts.find((x) => x.id === s.id) ?? null;
+                    onEditCell(memberId, day, shift);
+                  },
+                  onEmpty: (memberId, day) => {
+                    if (paste) {
+                      if (!isOffOn(memberId, day)) paste.onPaste(memberId, day);
+                      return;
+                    }
+                    onEditCell(memberId, day, null);
+                  },
+                }
+              : undefined
+          }
         />
       )}
-      {layout !== "grid" && view === "twoweek" && (
-        <GridView
-          {...props}
-          groups={groups}
-          onEdit={setEdit}
-          dayCount={14}
-          selection={canEdit ? sel : undefined}
-          paste={paste}
-        />
-      )}
-      {layout !== "grid" && view === "month" && <MonthView {...props} onEdit={setEdit} />}
+      {view === "month" && <MonthView {...props} onEdit={setEdit} />}
 
       <ShiftEditor
         target={edit}
@@ -1803,228 +1734,6 @@ function ScheduleBuilder(props: BuilderProps) {
         onClose={() => setEdit(null)}
         onCopy={startCopy}
       />
-    </div>
-  );
-}
-
-/* ----------------------------- Grid view (week / 2-week) ----------------------------- */
-
-function GridView({
-  members,
-  groups,
-  shifts,
-  timeOff,
-  days,
-  canEdit,
-  isLoading,
-  onEdit,
-  dayCount,
-  selection,
-  paste,
-}: BuilderProps & {
-  groups: TeamGroup[] | null;
-  onEdit: (t: EditTarget) => void;
-  dayCount: 7 | 14;
-  selection?: ScheduleSelection;
-  paste?: PasteMode;
-}) {
-  // Picking is a mode the Select button turns on; outside it a tap edits.
-  const picking = !!selection?.active;
-  const t = useT("schedule");
-  const tag = useLocaleTag();
-  const grid = useMemo(() => {
-    const m = new Map<string, (ShiftRow | null)[]>();
-    for (const member of members) m.set(member.id, new Array(dayCount).fill(null));
-    for (const s of shifts) {
-      const start = new Date(s.starts_at);
-      const idx = Math.floor((start.getTime() - days[0].getTime()) / 86400000);
-      if (idx < 0 || idx >= dayCount) continue;
-      // Open shifts have no employee_id, so they belong to no row in this grid.
-      const row = s.employee_id ? m.get(s.employee_id) : undefined;
-      if (!row) continue;
-      row[idx] = s;
-    }
-    return m;
-  }, [members, shifts, days, dayCount]);
-
-  const memberCol = dayCount === 14 ? 160 : 180;
-  const minW = dayCount === 14 ? 1200 : 780;
-  const dayMin = dayCount === 14 ? 70 : 90;
-
-  return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-[var(--shadow-card)]">
-      <div style={{ minWidth: `${minW}px` }}>
-        <div
-          className="grid border-b border-border bg-secondary/40"
-          style={{
-            gridTemplateColumns: `${memberCol}px repeat(${dayCount}, minmax(${dayMin}px, 1fr))`,
-          }}
-        >
-          <div className="px-3 py-3 text-sm font-semibold text-foreground">
-            {groups
-              ? `${groups.length === 1 ? t("1 department") : t("{n} departments", { n: groups.length })} · ${members.length}`
-              : t("Team ({n})", { n: members.length })}
-          </div>
-          {days.map((d, i) => {
-            const today = new Date().toDateString() === d.toDateString();
-            const weekDivider = dayCount === 14 && i === 7;
-            const dayKey = toDayString(d);
-            const picked = selection?.days.has(dayKey) ?? false;
-            return (
-              <button
-                type="button"
-                key={d.toISOString()}
-                disabled={!picking}
-                onClick={() => selection?.toggleDay(dayKey)}
-                title={picking ? t("Click to pick this whole day") : undefined}
-                className={`px-1 py-3 text-center text-[11px] font-semibold ${today ? "text-primary" : "text-foreground"} ${weekDivider ? "border-l-2 border-primary/30" : ""} ${picked ? "bg-primary/20 ring-1 ring-inset ring-primary" : ""}`}
-              >
-                <div className="uppercase tracking-wide text-muted-foreground">
-                  {d.toLocaleDateString(tag ?? [], { weekday: "short" })}
-                </div>
-                <div
-                  className={
-                    today
-                      ? "mt-0.5 inline-block rounded-full border border-primary px-1.5"
-                      : "mt-0.5"
-                  }
-                >
-                  {d.getDate()}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {isLoading ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("Loading schedule…")}</p>
-        ) : members.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-            {t("No team members yet.")}
-          </p>
-        ) : (
-          (groups ?? [{ id: NO_TEAM, name: "", members }]).map((group) => (
-            <div key={group.id}>
-              {groups && (
-                <div className="flex items-center justify-between gap-2 border-t border-border bg-secondary/60 px-3 py-1.5">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-foreground">
-                    {group.name}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">{group.members.length}</span>
-                </div>
-              )}
-              {group.members.map((m) => {
-                const row = grid.get(m.id) ?? new Array(dayCount).fill(null);
-                return (
-                  <div
-                    key={m.id}
-                    className="grid border-t border-border"
-                    style={{
-                      gridTemplateColumns: `${memberCol}px repeat(${dayCount}, minmax(${dayMin}px, 1fr))`,
-                    }}
-                  >
-                    <div className="flex items-center gap-2 px-3 py-3">
-                      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
-                        {m.full_name
-                          .split(" ")
-                          .map((p) => p[0])
-                          .join("")
-                          .slice(0, 2)
-                          .toUpperCase() || "?"}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {m.full_name || t("(unnamed)")}
-                        </p>
-                        {m.position && (
-                          <p className="truncate text-xs text-muted-foreground">{m.position}</p>
-                        )}
-                      </div>
-                    </div>
-                    {row.map((s, i) => {
-                      const weekDivider = dayCount === 14 && i === 7;
-                      const pickedShift = !!s && (selection?.shifts.has(s.id) ?? false);
-                      const pickedDay = selection?.days.has(toDayString(days[i])) ?? false;
-                      const marked = pickedShift || (pickedDay && !!s);
-                      const off = timeOffOn(timeOff, m.id, days[i]);
-                      return (
-                        <button
-                          key={i}
-                          type="button"
-                          disabled={
-                            !canEdit ||
-                            (picking && !s) ||
-                            // A paste never lands on someone's approved day off.
-                            (!!paste && !s && (paste.pending || !!off))
-                          }
-                          onClick={() => {
-                            if (!canEdit) return;
-                            // In Select mode a tap adds or removes the shift.
-                            if (picking) {
-                              if (s) selection?.toggleShift(s.id);
-                              return;
-                            }
-                            // With a shift copied, an empty day takes the paste.
-                            if (paste && !s) {
-                              if (!off) paste.onPaste(m.id, days[i]);
-                              return;
-                            }
-                            onEdit({
-                              memberId: m.id,
-                              memberName: m.full_name || t("(unnamed)"),
-                              day: days[i],
-                              shift: s,
-                            });
-                          }}
-                          title={
-                            s
-                              ? picking
-                                ? t("Click to pick this shift")
-                                : t("Click to edit this shift")
-                              : paste && !off
-                                ? t("Paste the copied shift here")
-                                : off
-                                ? t("{name} is off ({kind}) this day", {
-                                    name: m.full_name || t("This employee"),
-                                    kind: timeOffLabel(off).toLowerCase(),
-                                  })
-                                : t("Click to add a shift")
-                          }
-                          className={`group relative border-l border-border p-1 text-left transition-colors enabled:hover:bg-primary-soft/40 disabled:cursor-default ${weekDivider ? "border-l-2 border-primary/30" : ""} ${marked ? "bg-primary/15 ring-1 ring-inset ring-primary" : ""}`}
-                        >
-                          {s ? (
-                            <div
-                              className={`rounded-md px-1.5 py-1 text-[10px] leading-tight ${shiftColorClass(s.color)}`}
-                            >
-                              <p className="font-semibold">
-                                {fmtTime(new Date(s.starts_at))}–{fmtTime(new Date(s.ends_at))}
-                              </p>
-                              {s.position && <p className="truncate opacity-90">{s.position}</p>}
-                              {!s.published && <p className="opacity-90">{t("draft")}</p>}
-                              {off && <p className="font-semibold">⚠ {timeOffLabel(off)}</p>}
-                            </div>
-                          ) : off ? (
-                            <TimeOffChip off={off} />
-                          ) : paste && !picking ? (
-                            // Shown without hovering, since phones have no hover.
-                            <div className="grid h-full min-h-10 place-items-center rounded-md border border-dashed border-primary/50 text-primary">
-                              <ClipboardPaste className="h-4 w-4" />
-                            </div>
-                          ) : canEdit ? (
-                            <div className="grid h-full min-h-10 place-items-center rounded-md border border-dashed border-transparent text-muted-foreground opacity-0 transition-opacity group-hover:border-primary/40 group-hover:opacity-100">
-                              <Plus className="h-4 w-4" />
-                            </div>
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
-          ))
-        )}
-      </div>
     </div>
   );
 }
