@@ -12,18 +12,19 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
-import { CalendarOff, Plus, Loader2, Check, X, Clock } from "lucide-react";
+import { CalendarOff, Plus, Loader2, Check, X, Clock, Trash2 } from "lucide-react";
 import { localeTag, useT } from "@/lib/i18n";
 import {
   ApprovalTrail, DecisionDialog, awaitsMe, useRequestApprovals,
 } from "@/components/request-approvals";
 import { errorMessage } from "@/lib/error-message";
+import { DeleteRowButton, useDeleteRequests } from "@/components/delete-requests";
 
 export const Route = createFileRoute("/_authenticated/time-off")({
   component: TimeOffPage,
 });
 
-type Kind = "vacation" | "sick" | "family_leave" | "personal" | "other";
+type Kind = "vacation" | "sick" | "family_leave" | "personal" | "training" | "other";
 
 interface RequestRow {
   id: string;
@@ -204,6 +205,18 @@ function TimeOffPage() {
 
   const busy = decideMut.isPending || cancelMut.isPending;
 
+  const removal = useDeleteRequests("time_off", (deleted, asked) => {
+    setActionError(null);
+    setNotice(
+      deleted === asked
+        ? deleted === 1
+          ? t("Deleted 1 request.")
+          : t("Deleted {n} requests.", { n: deleted })
+        : t("Deleted {n} of {m}. The rest are not yours to delete.", { n: deleted, m: asked }),
+    );
+    refresh();
+  });
+
   if (loading) return <div className="text-sm text-muted-foreground">{t("Loading…")}</div>;
   if (!companyId) return <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">{t("Join a company to use time off.")}</div>;
 
@@ -219,6 +232,19 @@ function TimeOffPage() {
   const pending = all.filter((r) => canAct(r) && (!isAdmin || r.approval_stage === "admin"));
   const visible = canManage ? all : mine;
   const nameFor = (id: string) => nameOf.get(id) ?? t("Admin");
+
+  // What this viewer may delete; the database checks the same rules.
+  // Denied or cancelled: the employee, their supervisor or an admin. Approved
+  // or pending but already over: an admin only, since an approved one is part
+  // of the person's timecards.
+  const today = localDate(new Date().toISOString());
+  const finished = (r: RequestRow) => r.status === "denied" || r.status === "cancelled";
+  const pastAndOpen = (r: RequestRow) =>
+    (r.status === "approved" || r.status === "pending") && r.end_date < today;
+  const canDelete = (r: RequestRow) =>
+    (finished(r) && (isAdmin || r.employee_id === user?.id || scope.manages(r.employee_id))) ||
+    (isAdmin && pastAndOpen(r));
+  const clearable = visible.filter((r) => finished(r) && canDelete(r));
 
   return (
     <div className="space-y-6">
@@ -247,6 +273,24 @@ function TimeOffPage() {
         )}
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <h3 className="font-semibold text-foreground">{canManage ? t("All requests") : t("My requests")}</h3>
+          {clearable.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                removal.ask({
+                  ids: clearable.map((r) => r.id),
+                  what:
+                    clearable.length === 1
+                      ? t("1 denied or cancelled request")
+                      : t("{n} denied or cancelled requests", { n: clearable.length }),
+                })
+              }
+            >
+              <Trash2 className="h-4 w-4" /> {t("Clear old ({n})", { n: clearable.length })}
+            </Button>
+          )}
         </div>
         {reqQ.isLoading ? (
           <p className="px-5 py-8 text-center text-sm text-muted-foreground">{t("Loading…")}</p>
@@ -296,8 +340,25 @@ function TimeOffPage() {
                     </Button>
                   </div>
                 )}
-                {r.employee_id === user?.id && r.status === "pending" && (
+                {r.employee_id === user?.id && r.status === "pending" && !pastAndOpen(r) && (
                   <Button size="sm" variant="ghost" onClick={() => cancelMut.mutate(r.id)} disabled={busy}>{t("Cancel")}</Button>
+                )}
+                {canDelete(r) && (
+                  <DeleteRowButton
+                    disabled={busy}
+                    onClick={() =>
+                      removal.ask({
+                        ids: [r.id],
+                        what: t("this request"),
+                        warning:
+                          r.status === "approved"
+                            ? t("This time off was approved. Deleting it also removes it from {name}'s timecards.", {
+                                name: nameFor(r.employee_id),
+                              })
+                            : undefined,
+                      })
+                    }
+                  />
                 )}
               </li>
             ))}
@@ -330,6 +391,8 @@ function TimeOffPage() {
         onCancel={() => { setDeciding(null); setActionError(null); }}
         onConfirm={(comment) => deciding && decideMut.mutate({ r: deciding.r, approve: deciding.approve, comment })}
       />
+
+      {removal.dialog}
 
       <NewRequestDialog
         open={open}
@@ -483,6 +546,7 @@ function NewRequestDialog({ open, onClose, userId, companyId, onSaved }: { open:
               <option value="sick">{t("Sick")}</option>
               <option value="family_leave">{t("Family leave")}</option>
               <option value="personal">{t("Personal")}</option>
+              <option value="training">{t("Training")}</option>
               <option value="other">{t("Other")}</option>
             </select>
           </div>
