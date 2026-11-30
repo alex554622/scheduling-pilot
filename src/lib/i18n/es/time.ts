@@ -543,6 +543,7 @@ export const time: Record<string, string> = {
   "1 old trade": "1 intercambio antiguo",
   "{n} old trades": "{n} intercambios antiguos",
   "this trade": "este intercambio",
+  "Still waiting on {names} — approving now skips them.": "Aún falta la respuesta de {names}; al aprobar ahora se omiten.",
   // Dashboard: the roster divided by department
   "All departments": "Todos los departamentos",
   "Departments on": "Departamentos activados",

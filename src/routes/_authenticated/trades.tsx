@@ -13,7 +13,7 @@ import {
 import { RefreshCw, Plus, Loader2, Check, X, ArrowRight, Trash2 } from "lucide-react";
 import { localeTag, useT } from "@/lib/i18n";
 import {
-  ApprovalTrail, DecisionDialog, awaitsMe, useRequestApprovals,
+  ApprovalTrail, DecisionDialog, adminCanApprove, awaitsMe, useRequestApprovals, waitingSupervisors,
 } from "@/components/request-approvals";
 import { errorMessage } from "@/lib/error-message";
 import { useManagedScope } from "@/lib/supervisor-scope";
@@ -267,8 +267,10 @@ function TradesPage() {
               const canSupervisorAct =
                 !canAdminister && inChain && t.approval_stage === "supervisors" && awaitsMe(approvalsOf(t.id), user?.id);
               const canAdminAct = canAdminister && inChain;
-              // An admin may deny at any point, but approves only once the supervisors have.
-              const canApprove = canSupervisorAct || (canAdminAct && t.approval_stage === "admin");
+              // An admin gives the final answer at any point, without waiting for
+              // the supervisors; the dialog names who is skipped.
+              const adminTurn = inChain && adminCanApprove(t.approval_stage, approvalsQ.data, t.id);
+              const canApprove = canSupervisorAct || canAdminAct;
               const canDeny = canSupervisorAct || canAdminAct;
               return (
                 <li key={t.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
@@ -294,7 +296,7 @@ function TradesPage() {
                       pending={inChain}
                     />
                   </div>
-                  <TradeBadge status={t.status} stage={t.approval_stage} />
+                  <TradeBadge status={t.status} stage={adminTurn ? "admin" : t.approval_stage} />
                   {canEmployeeAct && (
                     <div className="flex gap-1">
                       <Button size="sm" variant="outline" disabled={busy} onClick={() => respondMut.mutate({ id: t.id, accept: true })}>
@@ -348,7 +350,15 @@ function TradesPage() {
             ? `${nameOf.get(deciding.trade.from_employee_id) ?? tx("Member")} → ${nameOf.get(deciding.trade.to_employee_id) ?? tx("Member")}. ` +
               (deciding.approve
                 ? canAdminister
-                  ? tx("This is the final answer: the shifts move now, and both people and their supervisors are told.")
+                  ? tx("This is the final answer: the shifts move now, and both people and their supervisors are told.") +
+                    (waitingSupervisors(approvalsOf(deciding.trade.id)).length > 0
+                      ? " " +
+                        tx("Still waiting on {names} — approving now skips them.", {
+                          names: waitingSupervisors(approvalsOf(deciding.trade.id))
+                            .map((id) => nameOf.get(id) ?? tx("Member"))
+                            .join(", "),
+                        })
+                      : "")
                   : tx("Once every supervisor has approved, it goes to an admin for the final answer.")
                 : tx("A denied trade goes no further. Both people are told, with your comment."))
             : undefined
