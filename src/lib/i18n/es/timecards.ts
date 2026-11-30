@@ -380,4 +380,26 @@ export const timecards: Record<string, string> = {
   "scheduled": "programada",
   "Regular": "Normal",
   "Overtime is time worked outside the published schedule: {n} min or more before the shift or after it. Days with no published shift are regular time.": "Las horas extra son el tiempo trabajado fuera del horario publicado: {n} min o más antes o después del turno. Los días sin turno publicado son tiempo normal.",
+  // Pay codes in the Notes section
+  "Time off": "Tiempo libre",
+  "Pay categories": "Categorías de pago",
+  "Add code": "Agregar código",
+  "Pay code totals": "Totales por código de pago",
+  "e.g. Approved by Lt. Garcia": "p. ej. Aprobado por el Tte. García",
+  "Enter the hours for this code, from 0.25 to 24.": "Ingresa las horas para este código, de 0.25 a 24.",
+  "Manage codes": "Administrar códigos",
+  "Pay codes": "Códigos de pago",
+  "The codes in the Notes Type list, for everyone in this company. Removing a code leaves notes already filed under it as they are.":
+    "Los códigos de la lista Tipo en Notas, para todos en esta empresa. Quitar un código no cambia las notas ya registradas con él.",
+  "Pay codes can't be changed until the server has the company pay codes update. Ask your administrator to apply it.":
+    "Los códigos de pago no se pueden cambiar hasta que el servidor tenga la actualización de códigos de la empresa. Pide a tu administrador que la aplique.",
+  "No codes yet.": "Aún no hay códigos.",
+  "Remove {code}": "Quitar {code}",
+  "New code under {group}": "Nuevo código en {group}",
+  "e.g. Floating Holiday": "p. ej. Floating Holiday",
+  "That code is already on the list.": "Ese código ya está en la lista.",
+  "Keep at least one code on the list.": "Deja al menos un código en la lista.",
+  "Type the code first.": "Escribe el código primero.",
+  "Pay codes aren't set up on the server yet. Ask your administrator to apply the timecard pay codes update.":
+    "Los códigos de pago aún no están configurados en el servidor. Pide a tu administrador que aplique la actualización de códigos de pago.",
 };

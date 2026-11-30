@@ -66,6 +66,32 @@ export function awaitsMe(approvals: Approval[] | undefined, userId: string | und
   );
 }
 
+/** The supervisors on this request who have not answered yet. */
+export function waitingSupervisors(approvals: Approval[] | undefined) {
+  return (approvals ?? [])
+    .filter((a) => a.stage === "supervisor" && a.decision === null)
+    .map((a) => a.approver_id);
+}
+
+/**
+ * Whether the request has reached the admin: it is at the admin step, or no
+ * supervisor is still to answer it — a department with no supervisor, or a
+ * company with only admins and employees, never waits on one. Until the
+ * decisions have loaded, only the stage counts. An admin may approve before
+ * this too (they skip the supervisors); this is what the badge says.
+ */
+export function adminCanApprove(
+  stage: "supervisors" | "admin" | null,
+  approvals: Map<string, Approval[]> | undefined,
+  requestId: string,
+) {
+  if (stage === "admin") return true;
+  if (!approvals) return false;
+  return !(approvals.get(requestId) ?? []).some(
+    (a) => a.stage === "supervisor" && a.decision === null,
+  );
+}
+
 function fmtWhen(iso: string) {
   const d = new Date(iso);
   const tag = localeTag();

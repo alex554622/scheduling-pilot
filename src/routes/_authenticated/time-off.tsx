@@ -15,7 +15,7 @@ import {
 import { CalendarOff, Plus, Loader2, Check, X, Clock, Trash2 } from "lucide-react";
 import { localeTag, useT } from "@/lib/i18n";
 import {
-  ApprovalTrail, DecisionDialog, awaitsMe, useRequestApprovals,
+  ApprovalTrail, DecisionDialog, adminCanApprove, awaitsMe, useRequestApprovals, waitingSupervisors,
 } from "@/components/request-approvals";
 import { errorMessage } from "@/lib/error-message";
 import { DeleteRowButton, useDeleteRequests } from "@/components/delete-requests";
@@ -75,6 +75,8 @@ function TimeOffPage() {
   const canManage = isAdmin || scope.isSupervisor;
   const approvalsQ = useRequestApprovals("time_off", companyId);
   const approvalsOf = (id: string) => approvalsQ.data?.get(id);
+  /** The admin's turn: no supervisor is left to answer (or there never was one). */
+  const adminTurn = (r: RequestRow) => adminCanApprove(r.approval_stage, approvalsQ.data, r.id);
   /** Whether this viewer has a button to press on this request right now. */
   const canAct = (r: RequestRow) =>
     r.status === "pending" &&
@@ -228,8 +230,9 @@ function TimeOffPage() {
       !!approvalsOf(r.id)?.some((a) => a.approver_id === user?.id),
   );
   const mine = all.filter((r) => r.employee_id === user?.id);
-  // Waiting on this viewer: an admin counts only what the supervisors are done with.
-  const pending = all.filter((r) => canAct(r) && (!isAdmin || r.approval_stage === "admin"));
+  // Waiting on this viewer. An admin can answer any pending request, so all of
+  // them count — including ones a supervisor has not got to yet.
+  const pending = all.filter((r) => canAct(r));
   const visible = canManage ? all : mine;
   const nameFor = (id: string) => nameOf.get(id) ?? t("Admin");
 
@@ -326,15 +329,14 @@ function TimeOffPage() {
                     </p>
                   )}
                 </div>
-                <StatusBadge status={r.status} stage={r.approval_stage} />
+                <StatusBadge status={r.status} stage={adminTurn(r) ? "admin" : r.approval_stage} />
                 {canAct(r) && (
                   <div className="flex gap-1">
-                    {/* An admin's approval is the last step, so it waits for the supervisors. */}
-                    {(!isAdmin || r.approval_stage === "admin") && (
-                      <Button size="sm" variant="outline" onClick={() => setDeciding({ r, approve: true })} disabled={busy}>
-                        <Check className="h-4 w-4" /> {t("Approve")}
-                      </Button>
-                    )}
+                    {/* An admin's approval is the final answer, and they need not
+                        wait for the supervisors; the dialog names who is skipped. */}
+                    <Button size="sm" variant="outline" onClick={() => setDeciding({ r, approve: true })} disabled={busy}>
+                      <Check className="h-4 w-4" /> {t("Approve")}
+                    </Button>
                     <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setDeciding({ r, approve: false })} disabled={busy}>
                       <X className="h-4 w-4" /> {t("Deny")}
                     </Button>
@@ -381,7 +383,13 @@ function TimeOffPage() {
             ? `${nameFor(deciding.r.employee_id)} · ${fmtDate(deciding.r.start_date)} – ${fmtDate(deciding.r.end_date)}. ` +
               (deciding.approve
                 ? isAdmin
-                  ? t("This is the final answer. The employee and their supervisors are told.")
+                  ? t("This is the final answer. The employee and their supervisors are told.") +
+                    (waitingSupervisors(approvalsOf(deciding.r.id)).length > 0
+                      ? " " +
+                        t("Still waiting on {names} — approving now skips them.", {
+                          names: waitingSupervisors(approvalsOf(deciding.r.id)).map(nameFor).join(", "),
+                        })
+                      : "")
                   : t("Once every supervisor has approved, it goes to an admin for the final answer.")
                 : t("A denied request goes no further. The employee is told, with your comment."))
             : undefined

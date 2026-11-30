@@ -1,4 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
+import {
+  fetchDepartmentHints,
+  fetchDepartments,
+  groupByDepartment,
+  NO_DEPARTMENT,
+  placeInDepartments,
+  type DepartmentRow,
+} from "@/lib/department-groups";
 import { sortByLastName, compareByLastName } from "@/lib/names";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -130,45 +138,7 @@ interface MemberRow {
   department_id: string | null;
 }
 
-/**
- * Hints for placing someone whose own department is blank: which departments
- * list each position, and which departments a supervisor runs whole.
- */
-interface DepartmentHints {
-  positionDepartments: Map<string, Set<string>>;
-  supervisedDepartments: Map<string, Set<string>>;
-}
-
-/**
- * Each person's department for the schedule's headings. Their own department
- * wins. Without one, a position that belongs to exactly one department places
- * them there, and failing that a supervisor goes under the one department they
- * run. Anyone still unplaced stays under "No department".
- */
-function placeInDepartments(
-  members: MemberRow[],
-  teams: TeamRow[],
-  hints: DepartmentHints | undefined,
-): MemberRow[] {
-  if (!hints) return members;
-  const known = new Set(teams.map((t) => t.id));
-  const only = (ids: Set<string> | undefined) => {
-    const live = [...(ids ?? [])].filter((id) => known.has(id));
-    return live.length === 1 ? live[0] : null;
-  };
-  return members.map((m) => {
-    if (m.department_id && known.has(m.department_id)) return m;
-    const inferred =
-      (m.position_id ? only(hints.positionDepartments.get(m.position_id)) : null) ??
-      only(hints.supervisedDepartments.get(m.id));
-    return inferred ? { ...m, department_id: inferred } : m;
-  });
-}
-
-interface TeamRow {
-  id: string;
-  name: string;
-}
+type TeamRow = DepartmentRow;
 
 /** An approved request, dates inclusive as YYYY-MM-DD. */
 interface TimeOffRow {
@@ -201,32 +171,14 @@ function timeOffLabel(t: TimeOffRow) {
 /** Rows grouped under a heading; null means show one flat list. */
 type TeamGroup = { id: string; name: string; members: MemberRow[] };
 
-const NO_TEAM = "__none__";
+const NO_TEAM = NO_DEPARTMENT;
 
 /** How far ahead an employee's "everything published" list reaches. */
 const POSTED_WEEKS_AHEAD = 12;
 
-/**
- * Employees divided under their team, teams in the order the company set,
- * everyone without one last. A team nobody is on is left out rather than
- * shown as an empty heading.
- */
+/** Employees divided under their team; see `groupByDepartment`. */
 function groupByTeam(members: MemberRow[], teams: TeamRow[]): TeamGroup[] {
-  const known = new Set(teams.map((t) => t.id));
-  const byTeam = new Map<string, MemberRow[]>();
-  for (const m of members) {
-    // A department that is gone, or on another company, counts as no team
-    // rather than dropping that person off the schedule entirely.
-    const key = m.department_id && known.has(m.department_id) ? m.department_id : NO_TEAM;
-    if (!byTeam.has(key)) byTeam.set(key, []);
-    byTeam.get(key)!.push(m);
-  }
-  const out: TeamGroup[] = teams
-    .filter((t) => byTeam.has(t.id))
-    .map((t) => ({ id: t.id, name: t.name, members: byTeam.get(t.id)! }));
-  const rest = byTeam.get(NO_TEAM);
-  if (rest?.length) out.push({ id: NO_TEAM, name: translate("No department"), members: rest });
-  return out;
+  return groupByDepartment(members, teams, (m) => m.department_id);
 }
 
 const GROUP_BY_TEAM_KEY = "ps-schedule-group-by-team";
@@ -541,29 +493,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   const hintsQ = useQuery({
     queryKey: ["schedule-department-hints", companyId],
     enabled: !!companyId && isBuilder,
-    queryFn: async (): Promise<DepartmentHints> => {
-      const [links, sups] = await Promise.all([
-        supabase
-          .from("department_positions")
-          .select("department_id, position_id")
-          .eq("company_id", companyId!),
-        supabase
-          .from("supervisor_assignments")
-          .select("supervisor_id, department_id, employee_id")
-          .eq("company_id", companyId!)
-          .is("employee_id", null),
-      ]);
-      const add = (map: Map<string, Set<string>>, key: string, value: string) => {
-        const set = map.get(key) ?? new Set<string>();
-        set.add(value);
-        map.set(key, set);
-      };
-      const positionDepartments = new Map<string, Set<string>>();
-      for (const l of links.data ?? []) add(positionDepartments, l.position_id, l.department_id);
-      const supervisedDepartments = new Map<string, Set<string>>();
-      for (const a of sups.data ?? []) add(supervisedDepartments, a.supervisor_id, a.department_id);
-      return { positionDepartments, supervisedDepartments };
-    },
+    queryFn: () => fetchDepartmentHints(companyId!),
   });
 
   // Everyone on the schedule, for a supervisor's read-only view of every
@@ -593,15 +523,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   const teamsQ = useQuery({
     queryKey: ["schedule-teams", companyId],
     enabled: !!companyId,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("departments")
-        .select("id, name")
-        .eq("company_id", companyId!)
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as TeamRow[];
-    },
+    queryFn: () => fetchDepartments(companyId!),
   });
 
   const shiftsQ = useQuery({
