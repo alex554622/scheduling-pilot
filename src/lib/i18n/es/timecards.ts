@@ -387,6 +387,11 @@ export const timecards: Record<string, string> = {
   "Pay code totals": "Totales por código de pago",
   "e.g. Approved by Lt. Garcia": "p. ej. Aprobado por el Tte. García",
   "Enter the hours for this code, from 0.25 to 24.": "Ingresa las horas para este código, de 0.25 a 24.",
+  "Pay type…": "Tipo de pago…",
+  "Pay type for {date}": "Tipo de pago del {date}",
+  "Hours for {code} on {date}": "Horas de {code} el {date}",
+  "Day pay types aren't set up on the server yet. Ask your administrator to apply the timecard day pay codes update.":
+    "Los tipos de pago por día aún no están configurados en el servidor. Pide a tu administrador que aplique la actualización de códigos de pago por día.",
   "Manage codes": "Administrar códigos",
   "Pay codes": "Códigos de pago",
   "The codes in the Notes Type list, for everyone in this company. Removing a code leaves notes already filed under it as they are.":

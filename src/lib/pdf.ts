@@ -346,7 +346,7 @@ export interface TimecardPdfData {
   title?: string;
   /** Detailed card only (null on the simple one): the period's notes. */
   notes?: TimecardPdfNote[] | null;
-  /** Detailed card only: hours per pay code over the period. */
+  /** Hours per pay type over the period, on either card. */
   codeTotals?: { code: string; hours: string }[];
   rangeLabel: string;
   daysWorked: number;
@@ -582,6 +582,11 @@ export async function downloadTimecardPdf(data: TimecardPdfData): Promise<void> 
                       ],
                     ]
                   : []),
+                // Hours on pay-coded days, under their code rather than as regular.
+                ...(data.codeTotals ?? []).map((c) => [
+                  { text: c.code, alignment: "right" as const, fontSize: 8.5 },
+                  { text: c.hours, alignment: "right" as const, fontSize: 8.5 },
+                ]),
                 [
                   { text: translate("Total worked"), alignment: "right", bold: true, fontSize: 9 },
                   {
@@ -669,7 +674,8 @@ export async function downloadTimecardPdf(data: TimecardPdfData): Promise<void> 
           ]
         : []),
 
-      ...(data.notes && data.codeTotals && data.codeTotals.length > 0
+      // On both cards: the simple one has no Notes, but still breaks the hours down.
+      ...(data.codeTotals && data.codeTotals.length > 0
         ? [
             {
               text: translate("Pay code totals").toUpperCase(),
