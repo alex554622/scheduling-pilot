@@ -57,7 +57,7 @@ function days(a: string, b: string) {
 }
 
 /** Stored kinds and statuses stay English; these are the words shown for them. */
-const KIND_WORD: Record<string, string> = { vacation: "Vacation", sick: "Sick", family_leave: "Family leave", personal: "Personal", other: "Other" };
+const KIND_WORD: Record<string, string> = { vacation: "Vacation", sick: "Sick", family_leave: "Family leave", personal: "Personal", training: "Training", other: "Other" };
 const STATUS_WORD: Record<string, string> = { pending: "Pending", approved: "Approved", denied: "Denied", cancelled: "Cancelled" };
 
 function TimeOffPage() {

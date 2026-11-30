@@ -7,6 +7,7 @@ import { useAuth, type AppRole } from "@/lib/auth";
 import { useStaffVisibility } from "@/lib/staff-visibility";
 import { useManagedScope } from "@/lib/supervisor-scope";
 import { ScheduleVisibilityPanel } from "@/components/schedule-visibility-panel";
+import { MarkTimeOffForm } from "@/components/mark-time-off";
 import {
   Dialog,
   DialogContent,
@@ -172,6 +173,8 @@ interface TeamRow {
 
 /** An approved request, dates inclusive as YYYY-MM-DD. */
 interface TimeOffRow {
+  /** Only on the builder's own query; the employee view's RPC leaves it out. */
+  id?: string;
   employee_id: string;
   start_date: string;
   end_date: string;
@@ -189,6 +192,7 @@ const TIME_OFF_LABEL: Record<string, string> = {
   sick: "Sick",
   family_leave: "Family leave",
   personal: "Personal",
+  training: "Training",
   other: "Day off",
 };
 function timeOffLabel(t: TimeOffRow) {
@@ -632,7 +636,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("time_off_requests")
-        .select("employee_id, start_date, end_date, kind")
+        .select("id, employee_id, start_date, end_date, kind")
         .eq("company_id", companyId!)
         .eq("status", "approved")
         .lt("start_date", toDayString(rangeEnd))
@@ -1793,6 +1797,9 @@ function ScheduleBuilder(props: BuilderProps) {
         target={edit}
         companyId={companyId}
         memberShifts={(edit && shifts.filter((s) => s.employee_id === edit.memberId)) || []}
+        member={edit ? members.find((m) => m.id === edit.memberId) : undefined}
+        timeOff={props.timeOff}
+        role={role}
         onClose={() => setEdit(null)}
         onCopy={startCopy}
       />
@@ -2290,24 +2297,48 @@ function ShiftEditor({
   target,
   companyId,
   memberShifts,
+  member,
+  timeOff,
+  role,
   onClose,
   onCopy,
 }: {
   target: EditTarget | null;
   companyId: string;
   memberShifts: ShiftRow[];
+  member: MemberRow | undefined;
+  timeOff: TimeOffRow[];
+  role: AppRole;
   onClose: () => void;
   onCopy: (s: ShiftRow) => void;
 }) {
+  // "Mark time off" swaps the shift form for the time-off one, in the same window.
+  const [markingOff, setMarkingOff] = useState(false);
+  useEffect(() => setMarkingOff(false), [target]);
   return (
     <Dialog open={!!target} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        {target && (
+        {target && markingOff && (
+          <MarkTimeOffForm
+            memberId={target.memberId}
+            memberName={target.memberName}
+            day={target.day}
+            existing={timeOffOn(timeOff, target.memberId, target.day)}
+            isAdmin={role === "company_admin"}
+            onBack={() => setMarkingOff(false)}
+            onDone={onClose}
+          />
+        )}
+        {target && !markingOff && (
           <ShiftEditorForm
+            onMarkOff={() => setMarkingOff(true)}
             key={`${target.memberId}-${target.day.toISOString()}`}
             target={target}
             companyId={companyId}
             memberShifts={memberShifts}
+            member={member}
+            timeOff={timeOff}
+            role={role}
             onClose={onClose}
             onCopy={onCopy}
           />
@@ -2318,15 +2349,23 @@ function ShiftEditor({
 }
 
 function ShiftEditorForm({
+  onMarkOff,
   target,
   companyId,
   memberShifts,
+  member,
+  timeOff,
+  role,
   onClose,
   onCopy,
 }: {
+  onMarkOff: () => void;
   target: EditTarget;
   companyId: string;
   memberShifts: ShiftRow[];
+  member: MemberRow | undefined;
+  timeOff: TimeOffRow[];
+  role: AppRole;
   onClose: () => void;
   onCopy: (s: ShiftRow) => void;
 }) {
@@ -2393,23 +2432,14 @@ function ShiftEditorForm({
     ? [...applyDays].sort((a, b) => a - b).map((w) => w - clickedWeekday)
     : [0];
 
-  const [position, setPosition] = useState(target.shift?.position ?? "");
-  const [positionId, setPositionId] = useState<string>(target.shift?.position_id ?? "");
+  // The position is the employee's own, never picked here: the database
+  // gives every shift the position on the person's membership
+  // (shift_takes_employee_position). Someone without one keeps what the shift had.
+  const position = member?.position || target.shift?.position || "";
+  const positionId = member?.position_id || target.shift?.position_id || "";
   const [color, setColor] = useState<string>(target.shift?.color ?? SHIFT_COLORS[0].key);
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const positionsQ = useQuery({
-    queryKey: ["positions", companyId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("positions")
-        .select("id, name")
-        .eq("company_id", companyId)
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as { id: string; name: string }[];
-    },
-  });
 
   // Only the time range is validated locally, for instant feedback. Everything
   // else — double-booking, approved time off, stated availability, position
@@ -2526,7 +2556,8 @@ function ShiftEditorForm({
       <DialogHeader>
         <DialogTitle>{target.shift ? t("Edit shift") : t("Add shift")}</DialogTitle>
         <DialogDescription>
-          {target.memberName} · {fmtDayLabel(target.day)}
+          {target.memberName}
+          {position ? ` · ${position}` : ""} · {fmtDayLabel(target.day)}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4 py-2">
@@ -2564,37 +2595,6 @@ function ShiftEditorForm({
           <p className="text-xs text-muted-foreground">
             {t("Filled in from the start and length — change it directly and the length updates instead.")}
           </p>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="pos">{t("Position")}</Label>
-          {(positionsQ.data ?? []).length > 0 ? (
-            <select
-              id="pos"
-              className="h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
-              value={positionId}
-              onChange={(e) => {
-                const id = e.target.value;
-                setPositionId(id);
-                // Keep the legacy free-text column in step so existing grid,
-                // report and trade views keep rendering a readable label.
-                setPosition((positionsQ.data ?? []).find((p) => p.id === id)?.name ?? "");
-              }}
-            >
-              <option value="">{t("— none —")}</option>
-              {(positionsQ.data ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <Input
-              id="pos"
-              value={position}
-              onChange={(e) => setPosition(e.target.value)}
-              placeholder={t("e.g. Traffic / Parking")}
-            />
-          )}
         </div>
         <div className="space-y-1.5">
           <Label>{t("Color")}</Label>
@@ -2704,6 +2704,9 @@ function ShiftEditorForm({
             {serverError}
           </p>
         )}
+        <Button type="button" variant="outline" className="w-full" onClick={onMarkOff}>
+          <Plane className="h-4 w-4" /> {t("Mark time off — vacation, family leave, training…")}
+        </Button>
       </div>
       <DialogFooter className="flex-row justify-between sm:justify-between">
         <div className="flex gap-1">

@@ -228,6 +228,7 @@ export const time: Record<string, string> = {
   "Sick": "Enfermedad",
   "Personal": "Personal",
   "Family leave": "Licencia familiar",
+  "Training": "Capacitación",
   "Other": "Otro",
   "Pending": "Pendiente",
   "Approved": "Aprobado",
