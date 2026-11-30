@@ -157,6 +157,10 @@ export const people: Record<string, string> = {
   "Schedule only": "Solo horario",
   "Timecards only": "Solo tarjetas de tiempo",
   "Nowhere (ghost)": "En ningún lado (fantasma)",
+  "Who shows up on the schedule": "Quién aparece en el horario",
+  "{n} hidden": "{n} ocultos",
+  "“Timecards only” and “Nowhere (ghost)” keep someone off the schedule.":
+    "“Solo tarjetas de tiempo” y “En ningún lado (fantasma)” quitan a alguien del horario.",
   "Run the member visibility update in Supabase to use this.":
     "Ejecuta la actualización de visibilidad de miembros en Supabase para usar esto.",
   "Kept off the schedule, the timecards and the dashboard. They can still open their own timecard.":

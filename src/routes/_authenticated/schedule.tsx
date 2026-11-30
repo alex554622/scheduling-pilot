@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth, type AppRole } from "@/lib/auth";
 import { useStaffVisibility } from "@/lib/staff-visibility";
 import { useManagedScope } from "@/lib/supervisor-scope";
+import { ScheduleVisibilityPanel } from "@/components/schedule-visibility-panel";
 import {
   Dialog,
   DialogContent,
@@ -751,8 +752,12 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   // placed there by their own department, their position or the department
   // they run — plus the supervisor themself, whatever their role. The database
   // agrees on who they may schedule (`can_schedule()`).
+  // Until the visibility settings land, hold the rows back rather than flash
+  // someone who is about to be taken off the schedule.
   const placed = placeInDepartments(
-    staff.visible((readOnlyAll ? allMembersQ.data : membersQ.data) ?? [], (m) => m.id, "schedule"),
+    staff.isLoading
+      ? []
+      : staff.visible((readOnlyAll ? allMembersQ.data : membersQ.data) ?? [], (m) => m.id, "schedule"),
     teamsQ.data ?? [],
     hintsQ.data,
   );
@@ -775,7 +780,11 @@ function CompanyDashboard({ role }: { role: AppRole }) {
       ? (shiftsQ.data ?? []).filter((s) =>
           s.employee_id ? memberIds.has(s.employee_id) : scope.managesDepartment(s.department_id),
         )
-      : (shiftsQ.data ?? []);
+      : role === "employee"
+        ? (shiftsQ.data ?? [])
+        : // An admin's grid: open shifts, and the shifts of people on the
+          // schedule — not of a ghost or a "timecards only" person.
+          (shiftsQ.data ?? []).filter((s) => !s.employee_id || memberIds.has(s.employee_id));
 
   if (role === "employee") {
     // `shifts` is already only this person's — the query asked for nothing else.
@@ -824,6 +833,17 @@ function CompanyDashboard({ role }: { role: AppRole }) {
     );
   }
 
+  // Everyone this viewer may set "Shows up on" for, before that setting takes
+  // anyone off the grid — so a hidden person can be brought back from here.
+  const visibilityPeople = scope.isSupervisor
+    ? placeInDepartments(membersQ.data ?? [], teamsQ.data ?? [], hintsQ.data).filter(
+        (m) =>
+          m.id !== user?.id && (scope.manages(m.id) || scope.managesDepartment(m.department_id)),
+      )
+    : role === "company_admin"
+      ? (membersQ.data ?? [])
+      : [];
+
   return (
     <div className="space-y-8">
       <ScheduleBuilder
@@ -847,6 +867,11 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         layout={layout}
         onLayout={(l) => void setLayout(l)}
         layoutSaving={layoutSaving}
+      />
+      <ScheduleVisibilityPanel
+        companyId={companyId}
+        people={visibilityPeople}
+        excludeAdmins={role !== "company_admin"}
       />
     </div>
   );

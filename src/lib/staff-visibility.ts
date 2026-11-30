@@ -22,8 +22,8 @@ import { useAuth } from "@/lib/auth";
  * person is either somebody you schedule and pay or they are not, and that
  * cannot depend on who is looking. Two exceptions: a platform admin looking in
  * from outside the company sees all of it, and a company admin still sees the
- * ghosts — "nowhere" hides someone from the staff, not from the people who run
- * the company (the database already returns them to admins: `can_see_schedule()`). Anyone can still
+ * ghosts on the timecards and the dashboard — but never on the schedule, where
+ * a ghost or a "timecards only" person is off every screen. Anyone can still
  * open their own timecard, which is reached by name from the "Me" option rather
  * than off a roster — their pay record is theirs to read.
  *
@@ -126,7 +126,9 @@ export function useStaffVisibility(): StaffVisibility {
     (userId: string, place: VisibilityPlace) => {
       if (!enforced) return false;
       const mode = modes.get(userId) ?? (hideAdmins && adminIds.has(userId) ? "ghost" : "everywhere");
-      if (mode === "ghost" && seesGhosts) return false;
+      // An admin still finds a ghost on the timecards and the dashboard, but
+      // nobody — admins included — sees a ghost on the schedule.
+      if (mode === "ghost" && seesGhosts && place !== "schedule") return false;
       return hiddenFrom(mode, place);
     },
     [enforced, seesGhosts, modes, hideAdmins, adminIds],
