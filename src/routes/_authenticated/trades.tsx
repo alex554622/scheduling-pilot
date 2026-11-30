@@ -10,12 +10,14 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
-import { RefreshCw, Plus, Loader2, Check, X, ArrowRight } from "lucide-react";
+import { RefreshCw, Plus, Loader2, Check, X, ArrowRight, Trash2 } from "lucide-react";
 import { localeTag, useT } from "@/lib/i18n";
 import {
   ApprovalTrail, DecisionDialog, awaitsMe, useRequestApprovals,
 } from "@/components/request-approvals";
 import { errorMessage } from "@/lib/error-message";
+import { useManagedScope } from "@/lib/supervisor-scope";
+import { DeleteRowButton, useDeleteRequests } from "@/components/delete-requests";
 
 export const Route = createFileRoute("/_authenticated/trades")({
   component: TradesPage,
@@ -57,6 +59,7 @@ function TradesPage() {
   const [open, setOpen] = useState(false);
   const companyId = profile?.company_id ?? null;
   const canAdminister = primaryRole === "company_admin" || primaryRole === "super_admin";
+  const scope = useManagedScope();
   // After the teammate accepts, every supervisor of either person approves,
   // then an admin gives the final answer (20261128120000_request_approval_chain.sql).
   const approvalsQ = useRequestApprovals("shift_trade", companyId);
@@ -166,10 +169,36 @@ function TradesPage() {
 
   const busy = respondMut.isPending || approveMut.isPending || cancelMut.isPending;
 
+  const [notice, setNotice] = useState<string | null>(null);
+  const removal = useDeleteRequests("shift_trade", (deleted, asked) => {
+    setNotice(
+      deleted === asked
+        ? deleted === 1
+          ? tx("Deleted 1 trade.")
+          : tx("Deleted {n} trades.", { n: deleted })
+        : tx("Deleted {n} of {m}. The rest are not yours to delete.", { n: deleted, m: asked }),
+    );
+    refreshAll();
+  });
+
   if (loading) return <div className="text-sm text-muted-foreground">{tx("Loading…")}</div>;
   if (!companyId) return <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">{tx("Join a company to use shift trades.")}</div>;
 
   const trades = tradesQ.data ?? [];
+  // Old: answered one way or the other, or its shift has passed. Either
+  // person, a supervisor of either, or an admin may delete it. Deleting an
+  // approved trade moves no shifts back; the approval already moved them.
+  const isOld = (tr: Trade) =>
+    ["declined", "denied", "cancelled", "approved"].includes(tr.status) ||
+    (!shiftsQ.isLoading && !shiftById.has(tr.shift_id));
+  const canDelete = (tr: Trade) =>
+    isOld(tr) &&
+    (canAdminister ||
+      tr.from_employee_id === user?.id ||
+      tr.to_employee_id === user?.id ||
+      scope.manages(tr.from_employee_id) ||
+      scope.manages(tr.to_employee_id));
+  const clearable = trades.filter(canDelete);
   const myShifts = (shiftsQ.data ?? []).filter((s) => s.employee_id === user?.id && s.published);
 
   return (
@@ -196,8 +225,29 @@ function TradesPage() {
         {actionError && (
           <p className="border-b border-border bg-destructive/10 px-5 py-3 text-sm text-destructive">{actionError}</p>
         )}
-        <div className="border-b border-border px-5 py-4">
+        {notice && (
+          <p className="border-b border-border bg-success-soft px-5 py-3 text-sm text-success">{notice}</p>
+        )}
+        <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
           <h3 className="font-semibold text-foreground">{tx("All trade requests")}</h3>
+          {clearable.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                removal.ask({
+                  ids: clearable.map((tr) => tr.id),
+                  what:
+                    clearable.length === 1
+                      ? tx("1 old trade")
+                      : tx("{n} old trades", { n: clearable.length }),
+                })
+              }
+            >
+              <Trash2 className="h-4 w-4" /> {tx("Clear old ({n})", { n: clearable.length })}
+            </Button>
+          )}
         </div>
         {tradesQ.isLoading ? (
           <p className="px-5 py-8 text-center text-sm text-muted-foreground">{tx("Loading…")}</p>
@@ -270,6 +320,12 @@ function TradesPage() {
                   {isFrom && (t.status === "pending_employee" || inChain) && (
                     <Button size="sm" variant="ghost" disabled={busy} onClick={() => cancelMut.mutate(t.id)}>{tx("Cancel")}</Button>
                   )}
+                  {canDelete(t) && (
+                    <DeleteRowButton
+                      disabled={busy}
+                      onClick={() => removal.ask({ ids: [t.id], what: tx("this trade") })}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -304,6 +360,8 @@ function TradesPage() {
           deciding && approveMut.mutate({ id: deciding.trade.id, approve: deciding.approve, comment })
         }
       />
+
+      {removal.dialog}
 
       <ProposeTradeDialog
         open={open}

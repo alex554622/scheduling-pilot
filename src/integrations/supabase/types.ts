@@ -2108,6 +2108,7 @@ export type Database = {
         Returns: string
       }
       manager_remove_absence: { Args: { _request: string }; Returns: undefined }
+      delete_requests: { Args: { _type: string; _ids: string[] }; Returns: number }
       cancel_time_off: { Args: { _request: string }; Returns: undefined }
       claim_super_admin: { Args: never; Returns: boolean }
       dismiss_break_reminder: { Args: { _user: string; _kind: string; _stretch_start: string }; Returns: undefined }
