@@ -467,8 +467,13 @@ function CompanyDashboard({ role }: { role: AppRole }) {
   const isBuilder = role !== "employee";
   // A supervisor can also look at every other department's schedule, read-only:
   // the schedule is open to everyone, but they plan only for their own.
-  const [allDepartments, setAllDepartments] = useState(false);
-  const readOnlyAll = scope.isSupervisor && allDepartments;
+  // Which department the schedule shows: "all", one department's id, or —
+  // for a supervisor — "mine", the departments they run. A supervisor edits
+  // only their own; anything else they pick is shown read-only.
+  const [dept, setDept] = useState<string>(() => (role === "supervisor" ? "mine" : "all"));
+  const oneDept = dept !== "all" && dept !== "mine" ? dept : null;
+  const readOnlyAll =
+    scope.isSupervisor && (dept === "all" || (!!oneDept && !scope.managesDepartment(oneDept)));
 
   const [view, setView] = useState<ScheduleView>(() => {
     if (typeof window === "undefined") return "week";
@@ -762,16 +767,20 @@ function CompanyDashboard({ role }: { role: AppRole }) {
     teamsQ.data ?? [],
     hintsQ.data,
   );
-  const members =
+  const scoped =
     readOnlyAll || !scope.isSupervisor
       ? placed
       : placed.filter(
           (m) =>
             m.id === user?.id || scope.manages(m.id) || scope.managesDepartment(m.department_id),
         );
-  const teams = readOnlyAll
-    ? (teamsQ.data ?? [])
-    : (teamsQ.data ?? []).filter((d) => scope.managesDepartment(d.id));
+  // One department picked: only the people shown under it.
+  const members = oneDept ? scoped.filter((m) => m.department_id === oneDept) : scoped;
+  const teams = (
+    readOnlyAll
+      ? (teamsQ.data ?? [])
+      : (teamsQ.data ?? []).filter((d) => !scope.isSupervisor || scope.managesDepartment(d.id))
+  ).filter((d) => !oneDept || d.id === oneDept);
   const memberIds = new Set(members.map((m) => m.id));
   const shifts = readOnlyAll
     ? // Everyone's shifts but the ghosts'. The database already holds back
@@ -786,6 +795,55 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         : // An admin's grid: open shifts, and the shifts of people on the
           // schedule — not of a ghost or a "timecards only" person.
           (shiftsQ.data ?? []).filter((s) => !s.employee_id || memberIds.has(s.employee_id));
+  // With one department picked, its open shifts only; everyone's are above.
+  const deptShifts = oneDept
+    ? shifts.filter((s) => s.employee_id || s.department_id === oneDept)
+    : shifts;
+
+  // The department dropdown. Shown whenever there is more than one to choose
+  // between — and always to a supervisor, who switches between theirs and the
+  // rest of the company.
+  const allTeams = teamsQ.data ?? [];
+  const departmentPicker: DepartmentPicker | undefined =
+    role === "supervisor"
+      ? {
+          value: dept,
+          onChange: setDept,
+          groups: [
+            {
+              label: t("You can edit"),
+              options: [
+                { value: "mine", label: t("My departments") },
+                ...allTeams
+                  .filter((d) => scope.managesDepartment(d.id))
+                  .map((d) => ({ value: d.id, label: d.name })),
+              ],
+            },
+            {
+              label: t("View only"),
+              options: [
+                { value: "all", label: t("All departments (view only)") },
+                ...allTeams
+                  .filter((d) => !scope.managesDepartment(d.id))
+                  .map((d) => ({ value: d.id, label: t("{name} (view only)", { name: d.name }) })),
+              ],
+            },
+          ],
+        }
+      : allTeams.length > 1
+        ? {
+            value: dept,
+            onChange: setDept,
+            groups: [
+              {
+                options: [
+                  { value: "all", label: t("All departments") },
+                  ...allTeams.map((d) => ({ value: d.id, label: d.name })),
+                ],
+              },
+            ],
+          }
+        : undefined;
 
   if (role === "employee") {
     // `shifts` is already only this person's — the query asked for nothing else.
@@ -794,9 +852,11 @@ function CompanyDashboard({ role }: { role: AppRole }) {
     // walk forward into it.
     // Until the visibility settings land nothing is hidden yet, so hold the
     // roster back rather than flash a name the rule is about to take away.
-    const roster = staff.isLoading
+    const everyone = staff.isLoading
       ? []
       : staff.visible(rosterQ.data ?? [], (m) => m.id, "schedule");
+    // One department picked: its people only. Their own shifts stay listed.
+    const roster = oneDept ? everyone.filter((m) => m.department_id === oneDept) : everyone;
     const names = new Map(roster.map((p) => [p.id, p.full_name]));
     const rosterIds = new Set(roster.map((p) => p.id));
     // Departments with people in them, in the company's order, each listing its
@@ -807,8 +867,14 @@ function CompanyDashboard({ role }: { role: AppRole }) {
     // An open shift has no employee_id, so it is nobody's to hide.
     const shown = (rows: ShiftRow[]) =>
       staff.isLoading ? [] : staff.visible(rows, (s) => s.employee_id ?? "", "schedule");
-    const posted = shown(postedQ.data ?? []);
-    const companyWeek = shown(companyWeekQ.data ?? []);
+    const inDept = (rows: ShiftRow[]) =>
+      oneDept
+        ? rows.filter((s) =>
+            s.employee_id ? rosterIds.has(s.employee_id) : s.department_id === oneDept,
+          )
+        : rows;
+    const posted = inDept(shown(postedQ.data ?? []));
+    const companyWeek = inDept(shown(companyWeekQ.data ?? []));
     const companyTimeOff = (companyTimeOffQ.data ?? []).filter((o) => rosterIds.has(o.employee_id));
     return (
       <EmployeeView
@@ -827,6 +893,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         isThisWeek={startOfWeek(anchor).getTime() === startOfWeek(new Date()).getTime()}
         onWeek={(dir) => setAnchor((a) => (dir === 0 ? new Date() : addDays(a, dir * 7)))}
         companyName={company.name}
+        departmentPicker={departmentPicker}
       />
     );
   }
@@ -850,7 +917,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         companyName={company.name}
         members={members}
         teams={teams}
-        shifts={shifts}
+        shifts={deptShifts}
         timeOff={timeOffQ.data ?? []}
         days={days}
         anchor={anchor}
@@ -858,8 +925,9 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         view={effectiveView}
         setView={setView}
         canEdit={canEdit && !readOnlyAll}
-        allDepartments={
-          scope.isSupervisor ? { on: allDepartments, onChange: setAllDepartments } : undefined
+        departmentPicker={departmentPicker}
+        readOnlyReason={
+          readOnlyAll ? t("View only. Pick one of your own departments to make changes.") : undefined
         }
         isLoading={(readOnlyAll ? allMembersQ.isLoading : membersQ.isLoading) || shiftsQ.isLoading}
       />
@@ -869,6 +937,48 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         excludeAdmins={role !== "company_admin"}
       />
     </div>
+  );
+}
+
+/* ----------------------------- Department picker ----------------------------- */
+
+/** The department dropdown: its value, and the options in labelled groups. */
+interface DepartmentPicker {
+  value: string;
+  onChange: (value: string) => void;
+  groups: { label?: string; options: { value: string; label: string }[] }[];
+}
+
+function DepartmentSelect({ picker }: { picker: DepartmentPicker }) {
+  const t = useT("schedule");
+  return (
+    <label className="inline-flex min-w-0 items-center gap-2">
+      <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <span className="sr-only">{t("Department")}</span>
+      <select
+        value={picker.value}
+        onChange={(e) => picker.onChange(e.target.value)}
+        className="h-9 min-w-0 max-w-[16rem] rounded-md border border-input bg-background px-2 text-sm font-medium shadow-sm"
+      >
+        {picker.groups.map((g, i) =>
+          g.label ? (
+            <optgroup key={i} label={g.label}>
+              {g.options.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </optgroup>
+          ) : (
+            g.options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))
+          ),
+        )}
+      </select>
+    </label>
   );
 }
 
@@ -894,8 +1004,10 @@ function EmployeeView({
   isThisWeek,
   onWeek,
   companyName,
+  departmentPicker,
 }: {
   companyName: string;
+  departmentPicker?: DepartmentPicker;
   days: Date[];
   shifts: ShiftRow[];
   /**
@@ -968,6 +1080,7 @@ function EmployeeView({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3 shadow-[var(--shadow-card)]">
+        {departmentPicker && <DepartmentSelect picker={departmentPicker} />}
         <Button variant="ghost" size="sm" onClick={() => onWeek(-1)}>
           {t("← Prev week")}
         </Button>
@@ -1178,7 +1291,10 @@ interface BuilderProps {
    * A supervisor's switch between the departments they run (editable) and
    * every department (read-only). Absent for admins, who see everyone anyway.
    */
-  allDepartments?: { on: boolean; onChange: (on: boolean) => void };
+  /** Which department to show; see `DepartmentPicker`. */
+  departmentPicker?: DepartmentPicker;
+  /** Why the grid is read-only, when it is only because of the department picked. */
+  readOnlyReason?: string;
   isLoading: boolean;
 }
 
@@ -1196,7 +1312,8 @@ function ScheduleBuilder(props: BuilderProps) {
     view,
     setView,
     canEdit,
-    allDepartments,
+    departmentPicker,
+    readOnlyReason,
   } = props;
   const t = useT("schedule");
   const tag = useLocaleTag();
@@ -1434,9 +1551,7 @@ function ScheduleBuilder(props: BuilderProps) {
           <p className="text-sm text-muted-foreground">
             {canEdit
               ? t("Click any cell to add or edit a shift.")
-              : allDepartments?.on
-                ? t("Every department, read-only. Switch to My departments to make changes.")
-                : t("Read-only view.")}{" "}
+              : (readOnlyReason ?? t("Read-only view."))}{" "}
             {t("Changes are scoped to {name}.", { name: companyName })}
           </p>
         </div>
@@ -1490,29 +1605,19 @@ function ScheduleBuilder(props: BuilderProps) {
           <span className="ml-1 text-sm text-muted-foreground">{rangeLabel}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-          {allDepartments && (
-            <div className="inline-flex rounded-lg bg-secondary p-1" role="group">
-              {[
-                { on: false, label: t("My departments") },
-                { on: true, label: t("All departments (read-only)") },
-              ].map((o) => (
-                <button
-                  key={String(o.on)}
-                  type="button"
-                  aria-pressed={allDepartments.on === o.on}
-                  onClick={() => {
-                    sel.clear();
-                    setCopied(null);
-                    setEdit(null);
-                    allDepartments.onChange(o.on);
-                  }}
-                  className={`inline-flex items-center rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${allDepartments.on === o.on ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-                >
-                  {o.on && <Eye className="mr-1.5 h-3.5 w-3.5" />}
-                  {o.label}
-                </button>
-              ))}
-            </div>
+          {departmentPicker && (
+            <DepartmentSelect
+              picker={{
+                ...departmentPicker,
+                onChange: (v) => {
+                  // A selection or a paste belongs to the rows it was made on.
+                  sel.clear();
+                  setCopied(null);
+                  setEdit(null);
+                  departmentPicker.onChange(v);
+                },
+              }}
+            />
           )}
           {teams.length > 0 && (
             <Button

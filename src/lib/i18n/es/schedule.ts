@@ -350,6 +350,13 @@ export const schedule: Record<string, string> = {
   "No department": "Sin departamento",
   "Open shifts": "Turnos abiertos",
   "My departments": "Mis departamentos",
+  "You can edit": "Puedes editar",
+  "View only": "Solo ver",
+  "All departments (view only)": "Todos los departamentos (solo ver)",
+  "{name} (view only)": "{name} (solo ver)",
+  "All departments": "Todos los departamentos",
+  "Department": "Departamento",
+  "View only. Pick one of your own departments to make changes.": "Solo ver. Elige uno de tus departamentos para hacer cambios.",
   "All departments (read-only)": "Todos los departamentos (solo lectura)",
   "Every department, read-only. Switch to My departments to make changes.":
     "Todos los departamentos, solo lectura. Cambia a Mis departamentos para hacer cambios.",
