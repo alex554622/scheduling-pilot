@@ -380,4 +380,13 @@ export const timecards: Record<string, string> = {
   "scheduled": "programada",
   "Regular": "Normal",
   "Overtime is time worked outside the published schedule: {n} min or more before the shift or after it. Days with no published shift are regular time.": "Las horas extra son el tiempo trabajado fuera del horario publicado: {n} min o más antes o después del turno. Los días sin turno publicado son tiempo normal.",
+  // Pay codes in the Notes section
+  "Time off": "Tiempo libre",
+  "Pay categories": "Categorías de pago",
+  "Add code": "Agregar código",
+  "Pay code totals": "Totales por código de pago",
+  "e.g. Approved by Lt. Garcia": "p. ej. Aprobado por el Tte. García",
+  "Enter the hours for this code, from 0.25 to 24.": "Ingresa las horas para este código, de 0.25 a 24.",
+  "Pay codes aren't set up on the server yet. Ask your administrator to apply the timecard pay codes update.":
+    "Los códigos de pago aún no están configurados en el servidor. Pide a tu administrador que aplique la actualización de códigos de pago.",
 };

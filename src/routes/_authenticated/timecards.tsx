@@ -81,6 +81,7 @@ import {
   type SimplePunch,
 } from "@/lib/timecard-totals";
 import { fromDayString, toDayString } from "@/lib/day-string";
+import { PAY_CATEGORY_CODES, payCodeTotals, TIME_OFF_CODES } from "@/lib/pay-codes";
 import { localeTag, useT } from "@/lib/i18n";
 
 /**
@@ -169,13 +170,17 @@ type TimecardNote = {
   created_at: string;
   /** "day" a comment on that day's line; "note" / "ot_slip" the Notes section. */
   kind: string;
-  /** An OT slip's hours; empty for the rest. */
+  /** An OT slip's or a pay code's hours; empty for the rest. */
   hours: number | null;
+  /** A pay-code note's code, e.g. "Brevmnt=BV"; null otherwise. */
+  pay_code?: string | null;
 };
 
 /** What goes in the Notes section at the foot of the card (not a day comment). */
-type PeriodNoteKind = "note" | "ot_slip";
+type PeriodNoteKind = "note" | "ot_slip" | "pay_code";
 const NOTE_KIND_LABEL: Record<string, string> = { note: "Note", ot_slip: "OT slip" };
+/** The Type dropdown's value for a pay code: this prefix and the code. */
+const PAY_CODE_PREFIX = "pay_code:";
 
 function startOfWeek(d: Date, weekStartDay = 1) {
   const x = new Date(d);
@@ -285,7 +290,11 @@ function TimecardsPage() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [noteDay, setNoteDay] = useState("");
   const [noteText, setNoteText] = useState("");
-  const [noteKind, setNoteKind] = useState<PeriodNoteKind>("note");
+  // "note", "ot_slip", or PAY_CODE_PREFIX + a code from `@/lib/pay-codes`.
+  const [noteKind, setNoteKind] = useState<string>("note");
+  const notePayCode = noteKind.startsWith(PAY_CODE_PREFIX)
+    ? noteKind.slice(PAY_CODE_PREFIX.length)
+    : null;
   const [noteHours, setNoteHours] = useState("");
   // The day-comment window keeps its own text, apart from the Notes form.
   const [commentText, setCommentText] = useState("");
@@ -619,16 +628,22 @@ function TimecardsPage() {
     enabled: !!targetUserId,
     retry: false,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("timecard_notes")
-        .select("id, note_date, note, author_name, created_at, kind, hours")
-        .eq("user_id", targetUserId!)
-        .gte("note_date", periodFirstDay)
-        .lte("note_date", periodLastDay)
-        .order("note_date", { ascending: true })
-        .order("created_at", { ascending: true });
+      const ask = (columns: string) =>
+        supabase
+          .from("timecard_notes")
+          .select(columns)
+          .eq("user_id", targetUserId!)
+          .gte("note_date", periodFirstDay)
+          .lte("note_date", periodLastDay)
+          .order("note_date", { ascending: true })
+          .order("created_at", { ascending: true });
+      const base = "id, note_date, note, author_name, created_at, kind, hours";
+      let { data, error } = await ask(`${base}, pay_code`);
+      // Before 20261217120000_timecard_pay_codes.sql is applied there is no
+      // pay_code column; the notes still load, just without codes.
+      if (error && /pay_code/i.test(error.message)) ({ data, error } = await ask(base));
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []) as unknown as TimecardNote[];
     },
   });
   const allNotes = notesQ.data;
@@ -644,10 +659,20 @@ function TimecardsPage() {
       if (n.kind === "day") m.set(n.note_date, [...(m.get(n.note_date) ?? []), n]);
     return m;
   }, [allNotes]);
-  const noteKindLabel = (n: TimecardNote) => t(NOTE_KIND_LABEL[n.kind] ?? "Note");
-  /** "8.00 hrs" for an OT slip; empty otherwise. */
+  // A pay code prints as itself: "Brevmnt=BV" is what payroll looks for.
+  const noteKindLabel = (n: TimecardNote) =>
+    n.kind === "pay_code" && n.pay_code ? n.pay_code : t(NOTE_KIND_LABEL[n.kind] ?? "Note");
+  /** "8.00 hrs" for an OT slip or a pay code; empty otherwise. */
   const noteHoursText = (n: TimecardNote) =>
     n.hours != null ? `${Number(n.hours).toFixed(2)} ${t("hrs")}` : "";
+  /** A pay code's note text, when it says more than the code it was filed under. */
+  const noteBody = (n: TimecardNote) => (n.kind === "pay_code" && n.note === n.pay_code ? "" : n.note);
+  /** Hours per pay code over the period, for the foot of the Notes section. */
+  const codeTotals = useMemo(() => payCodeTotals(notes), [notes]);
+  const codeTotalsText = codeTotals.map((c) => ({
+    code: c.code,
+    hours: `${c.hours.toFixed(2)} ${t("hrs")}`,
+  }));
   /** Comment text as it reads on the card's Notes column. */
   const quoted = (n: TimecardNote) => `“${n.note}”`;
   // The day whose comments window is open.
@@ -759,21 +784,35 @@ function TimecardsPage() {
       day: string;
       text: string;
       hours?: string;
+      payCode?: string | null;
     }) => {
       const noteCompany =
         roster.find((m) => m.id === targetUserId)?.company_id ?? company?.id ?? null;
       if (!targetUserId || !noteCompany) throw new Error(t("Pick an employee first."));
+      const coded = v.kind === "pay_code";
+      if (coded && !(Number(v.hours) > 0 && Number(v.hours) <= 24))
+        throw new Error(t("Enter the hours for this code, from 0.25 to 24."));
       const { error } = await supabase.from("timecard_notes").insert({
         company_id: noteCompany,
         user_id: targetUserId,
         note_date:
           v.day && v.day >= periodFirstDay && v.day <= periodLastDay ? v.day : periodFirstDay,
-        note: v.text.trim(),
+        // A code needs no words of its own; the note column does, so it gets the code.
+        note: v.text.trim() || (coded ? (v.payCode ?? "") : ""),
         kind: v.kind,
-        hours: v.kind === "ot_slip" && v.hours ? Number(v.hours) : null,
+        hours: (v.kind === "ot_slip" || coded) && v.hours ? Number(v.hours) : null,
+        ...(coded ? { pay_code: v.payCode } : {}),
         author_name: profile?.full_name || user?.email || "",
-      });
-      if (error) throw error;
+      } as never);
+      if (error) {
+        if (/pay_code|timecard_notes_kind_check/i.test(error.message))
+          throw new Error(
+            t(
+              "Pay codes aren't set up on the server yet. Ask your administrator to apply the timecard pay codes update.",
+            ),
+          );
+        throw error;
+      }
     },
     onSuccess: (_, v) => {
       if (v.kind === "day") setCommentText("");
@@ -1277,6 +1316,21 @@ function TimecardsPage() {
     scheduledShifts,
   ]);
 
+  /** The Notes form's day, kept inside the period on screen. */
+  const noteFormDay =
+    noteDay && noteDay >= periodFirstDay && noteDay <= periodLastDay ? noteDay : periodFirstDay;
+  /**
+   * What a pay code starts at: the hours worked that day, as the card counts
+   * them ("8.00"), or empty for a day with nothing punched — a day off coded
+   * Bereavement or Sick needs its hours typed in.
+   */
+  function dayHoursText(day: string) {
+    const ms = grouped.rows
+      .filter((r) => toDayString(r.date) === day)
+      .reduce((n, r) => n + r.totalMs, 0);
+    return ms > 0 ? (Math.round((ms / 3_600_000) * 100) / 100).toFixed(2) : "";
+  }
+
   /**
    * The period's regular / overtime / double-time split for this card: by the
    * schedule when the position counts overtime that way, otherwise by the
@@ -1433,7 +1487,7 @@ function TimecardsPage() {
             date: fmtDate(fromDayString(n.note_date)),
             type: noteKindLabel(n),
             hours: noteHoursText(n),
-            note: n.note,
+            note: noteBody(n),
             author: n.author_name || "—",
             created: new Date(n.created_at).toLocaleString(localeTag(), {
               month: "short",
@@ -1444,6 +1498,7 @@ function TimecardsPage() {
             }),
           }))
         : null,
+      codeTotals: detailed ? codeTotalsText : [],
       rangeLabel: `${rangeStart.toLocaleDateString(localeTag(), { month: "long", day: "numeric", year: "numeric" })} – ${lastDay.toLocaleDateString(localeTag(), { month: "long", day: "numeric", year: "numeric" })}`,
       daysWorked: grouped.rows.filter((r) => r.pairs.length > 0).length,
       rows,
@@ -1525,10 +1580,11 @@ function TimecardsPage() {
       day: n.note_date,
       type: noteKindLabel(n),
       hours: noteHoursText(n),
-      note: n.note,
+      note: noteBody(n),
       author: n.author_name,
       createdAt: n.created_at,
     })),
+    codeTotals: codeTotalsText,
     companyName: employeeCompanyName,
     employeeName,
     position: employeePosition,
@@ -2661,12 +2717,18 @@ function TimecardsPage() {
                         <div className="min-w-0 flex-1">
                           <p className="whitespace-pre-wrap break-words text-foreground">
                             <span
-                              className={`mr-2 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${n.kind === "ot_slip" ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200" : "bg-muted text-muted-foreground"}`}
+                              className={`mr-2 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                                n.kind === "ot_slip"
+                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200"
+                                  : n.kind === "pay_code"
+                                    ? "bg-blue-100 text-blue-800 dark:bg-blue-500/15 dark:text-blue-200"
+                                    : "bg-muted text-muted-foreground"
+                              }`}
                             >
                               {noteKindLabel(n)}
                               {n.hours != null && ` · ${noteHoursText(n)}`}
                             </span>
-                            {n.note}
+                            {noteBody(n)}
                           </p>
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             {n.author_name || "—"} ·{" "}
@@ -2694,14 +2756,38 @@ function TimecardsPage() {
                     ))}
                   </ul>
                 )}
+                {/* Each code's hours added up over the period, for payroll. */}
+                {!notesQ.error && codeTotalsText.length > 0 && (
+                  <div className="border-t border-border bg-blue-50/50 px-4 py-3 dark:bg-blue-500/5">
+                    <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {t("Pay code totals")}
+                    </p>
+                    <ul className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                      {codeTotalsText.map((c) => (
+                        <li key={c.code} className="flex items-baseline justify-between gap-3">
+                          <span className="text-foreground">{c.code}</span>
+                          <span className="font-semibold tabular-nums text-foreground">{c.hours}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {canEditCard && !notesQ.error && (
                   <form
                     className="space-y-2 border-t border-border bg-muted/20 px-4 py-3"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (noteText.trim())
+                      if (notePayCode)
                         addNote.mutate({
-                          kind: noteKind,
+                          kind: "pay_code",
+                          day: noteFormDay,
+                          text: noteText,
+                          hours: noteHours,
+                          payCode: notePayCode,
+                        });
+                      else if (noteText.trim())
+                        addNote.mutate({
+                          kind: noteKind as PeriodNoteKind,
                           day: noteDay,
                           text: noteText,
                           hours: noteHours,
@@ -2717,10 +2803,33 @@ function TimecardsPage() {
                           id="timecard-note-kind"
                           className="h-9 rounded-md border border-border bg-background px-2 text-sm"
                           value={noteKind}
-                          onChange={(e) => setNoteKind(e.target.value as PeriodNoteKind)}
+                          onChange={(e) => {
+                            const next = e.target.value;
+                            // A code starts at what they worked that day; an OT
+                            // slip starts empty, as it always has.
+                            if (next.startsWith(PAY_CODE_PREFIX)) {
+                              if (!noteKind.startsWith(PAY_CODE_PREFIX))
+                                setNoteHours(dayHoursText(noteFormDay));
+                            } else setNoteHours("");
+                            setNoteKind(next);
+                          }}
                         >
                           <option value="note">{t("Note")}</option>
                           <option value="ot_slip">{t("OT slip")}</option>
+                          <optgroup label={t("Time off")}>
+                            {TIME_OFF_CODES.map((c) => (
+                              <option key={c} value={PAY_CODE_PREFIX + c}>
+                                {c}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label={t("Pay categories")}>
+                            {PAY_CATEGORY_CODES.map((c) => (
+                              <option key={c} value={PAY_CODE_PREFIX + c}>
+                                {c}
+                              </option>
+                            ))}
+                          </optgroup>
                         </select>
                       </div>
                       <div className="space-y-1">
@@ -2733,18 +2842,18 @@ function TimecardsPage() {
                           className="h-9 w-44"
                           min={periodFirstDay}
                           max={periodLastDay}
-                          value={
-                            noteDay && noteDay >= periodFirstDay && noteDay <= periodLastDay
-                              ? noteDay
-                              : periodFirstDay
-                          }
-                          onChange={(e) => setNoteDay(e.target.value)}
+                          value={noteFormDay}
+                          onChange={(e) => {
+                            setNoteDay(e.target.value);
+                            // A new day for a code: that day's hours.
+                            if (notePayCode) setNoteHours(dayHoursText(e.target.value));
+                          }}
                         />
                       </div>
-                      {noteKind === "ot_slip" && (
+                      {(noteKind === "ot_slip" || notePayCode) && (
                         <div className="space-y-1">
                           <Label htmlFor="timecard-note-hours" className="text-xs">
-                            {t("OT hours")}
+                            {notePayCode ? t("Hours") : t("OT hours")}
                           </Label>
                           <Input
                             id="timecard-note-hours"
@@ -2762,7 +2871,7 @@ function TimecardsPage() {
                       )}
                       <div className="min-w-[14rem] flex-1 space-y-1">
                         <Label htmlFor="timecard-note-text" className="text-xs">
-                          {t("Note")}
+                          {notePayCode ? t("Note (optional)") : t("Note")}
                         </Label>
                         <Textarea
                           id="timecard-note-text"
@@ -2771,7 +2880,9 @@ function TimecardsPage() {
                           placeholder={
                             noteKind === "ot_slip"
                               ? t("e.g. Approved by Sgt. Lopez — special event coverage")
-                              : t("e.g. Training: annual conference, Nov 2–5")
+                              : notePayCode
+                                ? t("e.g. Approved by Lt. Garcia")
+                                : t("e.g. Training: annual conference, Nov 2–5")
                           }
                           value={noteText}
                           onChange={(e) => setNoteText(e.target.value)}
@@ -2780,10 +2891,17 @@ function TimecardsPage() {
                       <Button
                         type="submit"
                         size="sm"
-                        disabled={!noteText.trim() || addNote.isPending}
+                        disabled={
+                          (notePayCode ? !(Number(noteHours) > 0) : !noteText.trim()) ||
+                          addNote.isPending
+                        }
                       >
                         {addNote.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        {noteKind === "ot_slip" ? t("Add OT slip") : t("Add note")}
+                        {noteKind === "ot_slip"
+                          ? t("Add OT slip")
+                          : notePayCode
+                            ? t("Add code")
+                            : t("Add note")}
                       </Button>
                     </div>
                     {noteErr && <p className="text-xs text-destructive">{noteErr}</p>}

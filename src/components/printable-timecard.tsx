@@ -69,6 +69,8 @@ export interface PrintableTimecardProps {
   weekTotals?: PrintableWeekTotal[];
   /** Detailed only: every note dated inside the period. */
   notes?: PrintableNote[];
+  /** Detailed only: hours per pay code over the period, e.g. { code: "Brevmnt=BV", hours: "16.00 hrs" }. */
+  codeTotals?: { code: string; hours: string }[];
   /**
    * Draw the page on screen too, for the Preview window. Left off, the card
    * exists only on paper (hidden until the browser prints).
@@ -118,6 +120,7 @@ export function PrintableTimecard({
   format = "simple",
   weekTotals = [],
   notes = [],
+  codeTotals = [],
   onScreen = false,
   absences = [],
   companyName,
@@ -378,6 +381,21 @@ export function PrintableTimecard({
                 ))}
               </tbody>
             </table>
+          )}
+          {codeTotals.length > 0 && (
+            <div className="mt-2 text-[11px]">
+              <p className="text-[10px] font-bold uppercase tracking-wider">{t("Pay code totals")}</p>
+              <table className="mt-0.5 border-collapse">
+                <tbody>
+                  {codeTotals.map((c) => (
+                    <tr key={c.code}>
+                      <Td className="pr-6 text-left">{c.code}</Td>
+                      <Td className="text-right font-semibold">{c.hours}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       )}
