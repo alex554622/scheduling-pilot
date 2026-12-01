@@ -90,6 +90,13 @@ import {
   type PayCodeLists,
 } from "@/lib/pay-codes";
 import { PayCodesDialog } from "@/components/pay-codes-dialog";
+import {
+  HOLIDAY_OFF_CODE,
+  HOLIDAY_WORKED_CODE,
+  holidaysFor,
+  useHolidays,
+  usePersonHolidays,
+} from "@/lib/holidays";
 import { localeTag, useT } from "@/lib/i18n";
 
 /**
@@ -185,7 +192,14 @@ type TimecardNote = {
 };
 
 /** A day's pay type on the card; `hours` is set only for a day with no punches. */
-type DayCode = { id: string; day: string; pay_code: string; hours: number | null };
+type DayCode = {
+  id: string;
+  day: string;
+  pay_code: string;
+  hours: number | null;
+  /** Put there by a preset holiday rather than picked: the holiday's name. */
+  holiday?: string;
+};
 
 /** What goes in the Notes section at the foot of the card (not a day comment). */
 type PeriodNoteKind = "note" | "ot_slip" | "pay_code";
@@ -681,10 +695,41 @@ function TimecardsPage() {
     },
   });
   const dayCodesMissing = dayCodesQ.data === null;
-  const dayCodes = useMemo(
+  const storedDayCodes = useMemo(
     () => new Map((dayCodesQ.data ?? []).map((c) => [c.day, c])),
     [dayCodesQ.data],
   );
+
+  // Preset holidays (Company rules / Employee position rules) for this card's
+  // person, and their scheduled hours on those days whatever the schedule-link
+  // rules, so a holiday with no clock-in still counts the shift.
+  const cardHolidays = usePersonHolidays(targetUserId, cardCompanyId, periodFirstDay, periodLastDay);
+  const holidayShiftsQ = useQuery({
+    queryKey: ["holiday-shifts", targetUserId, periodFirstDay, periodLastDay],
+    enabled: !!targetUserId && cardHolidays.size > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("shifts")
+        .select("starts_at, ends_at")
+        .eq("employee_id", targetUserId!)
+        .eq("published", true)
+        .gte("starts_at", rangeStart.toISOString())
+        .lt("starts_at", rangeEnd.toISOString());
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  /** Scheduled hours on each holiday, by the day the shift starts. */
+  const holidayScheduledHours = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const sh of holidayShiftsQ.data ?? []) {
+      const day = toDayString(new Date(sh.starts_at));
+      if (!cardHolidays.has(day)) continue;
+      const h = (new Date(sh.ends_at).getTime() - new Date(sh.starts_at).getTime()) / 3_600_000;
+      if (h > 0) m.set(day, (m.get(day) ?? 0) + h);
+    }
+    return m;
+  }, [holidayShiftsQ.data, cardHolidays]);
   const [dayCodeErr, setDayCodeErr] = useState<string | null>(null);
   /** Pick, change or clear a day's pay type; `hours` only for a day with no punches. */
   const setDayCode = useMutation({
@@ -990,6 +1035,28 @@ function TimecardsPage() {
       return (data ?? []) as unknown as { user_id: string; day: string; pay_code: string }[];
     },
   });
+  // Preset holidays for the roster: a worked holiday counts as Holiday
+  // Worked, out of regular, the same as on each person's card.
+  const rosterHolidayList = useHolidays(
+    viewingAll ? company?.id : null,
+    periodFirstDay,
+    periodLastDay,
+  ).holidays;
+  const rosterPositionsQ = useQuery({
+    queryKey: ["roster-positions", company?.id],
+    enabled: viewingAll && !!company?.id && rosterHolidayList.length > 0,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("employee_positions")
+        .select("employee_id, position_id")
+        .eq("company_id", company!.id);
+      if (error) return new Map<string, string[]>();
+      const m = new Map<string, string[]>();
+      for (const r of data ?? []) m.set(r.employee_id, [...(m.get(r.employee_id) ?? []), r.position_id]);
+      return m;
+    },
+  });
   /** Each person's pay-coded days: "YYYY-MM-DD" → code. */
   const codedDaysBy = useMemo(() => {
     const m = new Map<string, Map<string, string>>();
@@ -1052,8 +1119,15 @@ function TimecardsPage() {
           split = splitBySchedule([tot.workedMs], [otMs]);
         }
         // Hours on their pay-coded days count under the code, not as regular.
-        const coded = codedDaysBy.get(m.id);
-        if (coded?.size) {
+        const coded = new Map(codedDaysBy.get(m.id) ?? []);
+        if (rosterHolidayList.length > 0) {
+          const theirs = holidaysFor(rosterHolidayList, rosterPositionsQ.data?.get(m.id) ?? []);
+          for (const d of tot.days) {
+            const k = toDayString(d.date);
+            if (theirs.has(k) && d.workedMs > 0 && !coded.has(k)) coded.set(k, HOLIDAY_WORKED_CODE);
+          }
+        }
+        if (coded.size) {
           const codedMs = tot.days
             .filter((d) => coded.has(toDayString(d.date)))
             .reduce((n, d) => n + d.workedMs, 0);
@@ -1088,6 +1162,8 @@ function TimecardsPage() {
     rulesOf,
     mealOverride,
     codedDaysBy,
+    rosterHolidayList,
+    rosterPositionsQ.data,
   ]);
 
   /** Everyone's paid time per location, for the foot of the roster-wide table. */
@@ -1438,6 +1514,31 @@ function TimecardsPage() {
     }
     return m;
   }, [grouped.rows]);
+  /**
+   * Each day's pay type: the one picked, else a holiday's — Holiday Worked
+   * when they clocked in, Holiday for the scheduled hours when they didn't.
+   * A holiday with no shift and no clock-in counts nothing.
+   */
+  const dayCodes = useMemo(() => {
+    const m = new Map(storedDayCodes);
+    for (const [day, h] of cardHolidays) {
+      if (m.has(day)) continue;
+      const worked = (workedByDay.get(day) ?? 0) > 0;
+      const scheduled = holidayScheduledHours.get(day) ?? 0;
+      if (worked) {
+        m.set(day, { id: `holiday:${day}`, day, pay_code: HOLIDAY_WORKED_CODE, hours: null, holiday: h.name });
+      } else if (scheduled > 0) {
+        m.set(day, {
+          id: `holiday:${day}`,
+          day,
+          pay_code: HOLIDAY_OFF_CODE,
+          hours: Math.round(scheduled * 100) / 100,
+          holiday: h.name,
+        });
+      }
+    }
+    return m;
+  }, [storedDayCodes, cardHolidays, workedByDay, holidayScheduledHours]);
   /** The hours a day's pay type counts: what was worked, or what was typed for a day off. */
   const dayCodeHours = (c: DayCode) =>
     c.hours != null ? Number(c.hours) : (workedByDay.get(c.day) ?? 0) / 3_600_000;
@@ -3476,10 +3577,16 @@ function DayPayType({
   const [hours, setHours] = useState(saved);
   useEffect(() => setHours(saved), [saved, day]);
 
+  const holidayTag = code?.holiday ? (
+    <span className="text-[11px] text-muted-foreground" title={t("Set by a preset holiday")}>
+      {t("Holiday: {name}", { name: code.holiday })}
+    </span>
+  ) : null;
   if (!canEdit) {
     if (!code) return null;
     return (
-      <div className="mt-1">
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        {holidayTag && <span className="w-full">{holidayTag}</span>}
         <span className="inline-block rounded bg-blue-100 px-1.5 py-0.5 text-[11px] font-medium text-blue-800 dark:bg-blue-500/15 dark:text-blue-200">
           {code.pay_code}
           {!worked && code.hours != null && ` · ${saved} ${t("hrs")}`}
@@ -3496,6 +3603,7 @@ function DayPayType({
   };
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1">
+      {holidayTag && <span className="w-full">{holidayTag}</span>}
       <select
         className={`h-7 max-w-[11rem] truncate rounded border px-1 text-xs ${
           code
