@@ -407,4 +407,6 @@ export const timecards: Record<string, string> = {
   "Type the code first.": "Escribe el código primero.",
   "Pay codes aren't set up on the server yet. Ask your administrator to apply the timecard pay codes update.":
     "Los códigos de pago aún no están configurados en el servidor. Pide a tu administrador que aplique la actualización de códigos de pago.",
+  "Set by a preset holiday": "Puesto por un día festivo",
+  "Holiday: {name}": "Festivo: {name}",
 };

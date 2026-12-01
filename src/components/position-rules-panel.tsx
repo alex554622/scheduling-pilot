@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { HolidaysPanel } from "@/components/holidays-panel";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
@@ -680,6 +681,8 @@ export function PositionRulesPanel() {
           {saved ? t("Saved") : t("Save employee position rules")}
         </Button>
       </div>
+
+      {positionId && <HolidaysPanel positionId={positionId} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { AppRulesPanel } from "@/components/app-rules-panel";
 import { PositionRulesPanel } from "@/components/position-rules-panel";
+import { HolidaysPanel } from "@/components/holidays-panel";
 import { OrganizationPanel } from "@/components/organization-panel";
 import { MyCompaniesPanel } from "@/components/my-companies-panel";
 import { useCapabilities } from "@/lib/capabilities";
@@ -138,7 +139,10 @@ function SettingsPage() {
       {current === "companies" ? (
         <MyCompaniesPanel />
       ) : current === "rules" ? (
-        <AppRulesPanel />
+        <div className="space-y-6">
+          <AppRulesPanel />
+          <HolidaysPanel />
+        </div>
       ) : current === "positions" ? (
         <PositionRulesPanel />
       ) : current === "organization" ? (
