@@ -23,7 +23,9 @@ export function usePositionPayRules(companyId?: string | null) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("positions")
-        .select("id, name, is_active, paid_meal_breaks, diff_enabled, diff_label, diff_start, diff_end")
+        .select(
+          "id, name, is_active, paid_meal_breaks, diff_enabled, diff_label, diff_start, diff_end",
+        )
         .eq("company_id", cid!)
         .order("name");
       if (error) return { positions: [] as PositionPayRules[], missing: true };
@@ -93,8 +95,42 @@ export function usePayRulesByMember() {
   );
 }
 
-/** One person's pay rules. */
-export function usePayRulesFor(userId: string | undefined | null) {
+/**
+ * One person's pay rules (paid meals, a shift differential), from the
+ * positions they hold in `companyId` — their card's company, which may not be
+ * the one signed into (a Traffic controller's card opened from the Police
+ * company still gets Traffic controller's differential). Without positions
+ * of their own that have rules, the signed-in company's rules.
+ */
+export function usePayRulesFor(userId: string | undefined | null, companyId?: string | null) {
   const rulesOf = usePayRulesByMember();
-  return useMemo(() => rulesOf(userId), [rulesOf, userId]);
+  const ownQ = useQuery({
+    queryKey: [PAY_RULES_KEY, "person", userId, companyId ?? null],
+    enabled: !!userId,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("employee_positions")
+        .select(
+          "position_id, is_primary, company_id, positions(id, name, is_active, paid_meal_breaks, diff_enabled, diff_label, diff_start, diff_end)",
+        )
+        .eq("employee_id", userId!);
+      if (error) return null;
+      const rows = (data ?? []) as unknown as {
+        position_id: string;
+        is_primary: boolean;
+        company_id: string;
+        positions: PositionPayRules | null;
+      }[];
+      const here = companyId ? rows.filter((r) => r.company_id === companyId) : [];
+      const use = here.length ? here : rows;
+      return rulesForPerson(
+        use.map((r) => ({ position_id: r.position_id, is_primary: r.is_primary })),
+        use.flatMap((r) => (r.positions ? [r.positions] : [])),
+      );
+    },
+  });
+  const fallback = rulesOf(userId);
+  return useMemo(() => ownQ.data ?? fallback, [ownQ.data, fallback]);
 }

@@ -557,7 +557,7 @@ function TimecardsPage() {
   // time cards.
   // The pay rules on this person's position (paid lunch, a shift
   // differential), or null for the company's App rules — see `@/lib/pay-rules`.
-  const payRules = usePayRulesFor(targetUserId);
+  const payRules = usePayRulesFor(targetUserId, cardCompanyId);
   const paidMeals = payRules?.paid_meal_breaks ?? false;
   const diffRule = payRules?.diff_enabled ? payRules : null;
   const {
