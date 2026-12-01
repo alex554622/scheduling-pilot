@@ -170,7 +170,16 @@ export function usePayCodeChange(companyId: string | null | undefined) {
   });
 }
 
-export type HourSplit = { regularMs: number; overtimeMs: number; doubleTimeMs: number };
+/**
+ * The plain overtime code ("Overtime= O"): its hours are reported as ordinary
+ * Overtime rather than on a line of their own. Other overtime-like codes
+ * (Safety Overtime, Records Management) keep their own line.
+ */
+export function isOvertimeCode(code: string): boolean {
+  return /^overtime\s*(=\s*o)?$/i.test(code.trim());
+}
+
+export type HourSplit ={ regularMs: number; overtimeMs: number; doubleTimeMs: number };
 
 /**
  * The split with the hours worked on pay-coded days taken out, so Regular is
