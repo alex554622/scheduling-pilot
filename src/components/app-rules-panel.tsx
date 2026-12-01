@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import {
   DEFAULT_APP_RULES,
+  PAY_PERIOD_KEYS,
   RULE_GROUPS,
   type AppRules as LibAppRules,
 } from "@/lib/app-rules";
@@ -28,6 +29,8 @@ import {
   Wallet,
 } from "lucide-react";
 import { errorMessage } from "@/lib/error-message";
+import { payPeriodStart } from "@/lib/pay-period";
+import { localeTag } from "@/lib/i18n";
 
 /**
  * The shape and the defaults live in `@/lib/app-rules`, next to the hook every
@@ -104,6 +107,10 @@ export function AppRulesPanel() {
           if (JSON.stringify(rules[k]) !== JSON.stringify(before[k])) patch[k] = rules[k];
         }
       }
+      // Pay periods: every supervisor may change these.
+      for (const k of PAY_PERIOD_KEYS) {
+        if (JSON.stringify(rules[k]) !== JSON.stringify(before[k])) patch[k] = rules[k];
+      }
       if (Object.keys(patch).length === 0) return;
       const { error } = await supabase.rpc("save_company_rules" as never, { _rules: patch } as never);
       if (error) throw error;
@@ -168,7 +175,8 @@ export function AppRulesPanel() {
     set("supervisor_rule_keys", [...have]);
   };
   const supervisorGroups = groupsOf(rules.supervisor_rule_keys ?? []);
-  const anyEditable = isAdmin || allowedGroups.size > 0;
+  // Every supervisor can at least change the pay periods.
+  const anyEditable = isAdmin || isSupervisor;
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -654,6 +662,14 @@ export function AppRulesPanel() {
             </div>)}
           </section>
 
+          {/* Pay periods: admins and supervisors alike. */}
+          <PayPeriodSection
+            weekStartDay={rules.week_start_day}
+            week1={rules.pay_period_week1 ?? ""}
+            onWeekStartDay={(v) => set("week_start_day", v)}
+            onWeek1={(v) => set("pay_period_week1", v)}
+          />
+
           {/* Scheduling options */}
           <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
             <div className="mb-4 flex items-center gap-2">
@@ -661,27 +677,6 @@ export function AppRulesPanel() {
               <h3 className="font-semibold text-foreground">{t("Scheduling options")}</h3>
             </div>
             {gate("scheduling", <div className="space-y-4">
-              <Field label="Week starts on">
-                <select
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  value={rules.week_start_day}
-                  onChange={(e) => set("week_start_day", Number(e.target.value))}
-                >
-                  {[
-                    "Sunday",
-                    "Monday",
-                    "Tuesday",
-                    "Wednesday",
-                    "Thursday",
-                    "Friday",
-                    "Saturday",
-                  ].map((d, i) => (
-                    <option key={d} value={i}>
-                      {t(d)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
               <Field label="Schedule advance notice (hours)">
                 <Input
                   type="number"
@@ -819,6 +814,96 @@ function minutesOrNull(raw: string, max: number): number | null {
   if (raw.trim() === "") return null;
   const n = Math.round(Number(raw));
   return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : null;
+}
+
+const WEEKDAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
+
+/**
+ * The day each week starts, and which week is week 1 of a bi-weekly pay
+ * period. Timecards build their weekly and bi-weekly cards from these.
+ */
+function PayPeriodSection({
+  weekStartDay,
+  week1,
+  onWeekStartDay,
+  onWeek1,
+}: {
+  weekStartDay: number;
+  week1: string;
+  onWeekStartDay: (v: number) => void;
+  onWeek1: (v: string) => void;
+}) {
+  const t = useT("people");
+  const fmt = (d: Date) =>
+    d.toLocaleDateString(localeTag(), { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  const now = new Date();
+  const start = payPeriodStart(now, weekStartDay, true, week1);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 13);
+  const week2 = new Date(start);
+  week2.setDate(week2.getDate() + 7);
+  const inWeek = now >= week2 ? 2 : 1;
+  return (
+    <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+      <div className="mb-1 flex items-center gap-2">
+        <CalendarClock className="h-5 w-5 text-primary" />
+        <h3 className="font-semibold text-foreground">{t("Pay periods")}</h3>
+      </div>
+      <p className="mb-4 text-sm text-muted-foreground">
+        {t("Admins and supervisors can change these. Timecards build their weekly and bi-weekly cards from them.")}
+      </p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Week starts on">
+          <select
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            value={weekStartDay}
+            onChange={(e) => onWeekStartDay(Number(e.target.value))}
+          >
+            {WEEKDAYS.map((d, i) => (
+              <option key={d} value={i}>
+                {t(d)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Week 1 of a bi-weekly period">
+          <div className="flex gap-2">
+            <Input
+              type="date"
+              value={week1}
+              onChange={(e) => onWeek1(e.target.value)}
+              aria-label={t("Any day in a week 1")}
+            />
+            {week1 && (
+              <Button type="button" variant="outline" onClick={() => onWeek1("")}>
+                {t("Clear")}
+              </Button>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("Pick any day in a week that is week 1; every other week after (and before) it is week 1 too.")}
+          </p>
+        </Field>
+      </div>
+      <p className="mt-4 rounded-md bg-muted/40 px-3 py-2 text-sm text-foreground">
+        {week1
+          ? t("This bi-weekly period: {from} – {to}. This week is week {n}.", {
+              from: fmt(start),
+              to: fmt(end),
+              n: inWeek,
+            })
+          : t("No week 1 set: a bi-weekly card runs from whichever week is on screen.")}
+      </p>
+    </section>
+  );
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {

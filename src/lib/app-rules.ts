@@ -27,6 +27,12 @@ export type AppRules = {
   lunch_reminder_hours: number;
   auto_clockout_hours: number;
   week_start_day: number;
+  /**
+   * Any day in a week the company calls "week 1" of its bi-weekly pay period
+   * ("YYYY-MM-DD"); "" = the two weeks start from whichever week is on screen.
+   * See `@/lib/pay-period`.
+   */
+  pay_period_week1: string;
   allow_shift_trades: boolean;
   allow_time_off_requests: boolean;
   schedule_advance_notice_hours: number;
@@ -115,6 +121,13 @@ export type AppRules = {
  * switches about supervisors themselves are never in one: only an admin sets
  * what a supervisor may do.
  */
+/**
+ * Pay period rules (week start, which week is week 1): admins and supervisors
+ * both change these, with no admin opening them first. save_company_rules()
+ * lets a supervisor write exactly these keys.
+ */
+export const PAY_PERIOD_KEYS: (keyof AppRules)[] = ["week_start_day", "pay_period_week1"];
+
 export const RULE_GROUPS: { id: string; label: string; keys: (keyof AppRules)[] }[] = [
   {
     id: "overtime",
@@ -157,7 +170,6 @@ export const RULE_GROUPS: { id: string; label: string; keys: (keyof AppRules)[] 
     id: "scheduling",
     label: "Scheduling options",
     keys: [
-      "week_start_day",
       "schedule_advance_notice_hours",
       "allow_shift_trades",
       "allow_time_off_requests",
@@ -185,6 +197,7 @@ export const DEFAULT_APP_RULES: AppRules = {
   lunch_reminder_hours: 5,
   auto_clockout_hours: 0,
   week_start_day: 0,
+  pay_period_week1: "",
   allow_shift_trades: true,
   allow_time_off_requests: true,
   schedule_advance_notice_hours: 24,
