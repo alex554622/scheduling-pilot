@@ -86,6 +86,7 @@ import {
   payCodeTotals,
   usePayCodes,
   withoutCodedHours,
+  isOvertimeCode,
   type PayCodeLists,
 } from "@/lib/pay-codes";
 import { PayCodesDialog } from "@/components/pay-codes-dialog";
@@ -982,20 +983,20 @@ function TimecardsPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("timecard_day_codes" as never)
-        .select("user_id, day")
+        .select("user_id, day, pay_code")
         .gte("day", periodFirstDay)
         .lte("day", periodLastDay);
       if (error) return [];
-      return (data ?? []) as unknown as { user_id: string; day: string }[];
+      return (data ?? []) as unknown as { user_id: string; day: string; pay_code: string }[];
     },
   });
-  /** Each person's pay-coded days, as "YYYY-MM-DD". */
+  /** Each person's pay-coded days: "YYYY-MM-DD" → code. */
   const codedDaysBy = useMemo(() => {
-    const m = new Map<string, Set<string>>();
+    const m = new Map<string, Map<string, string>>();
     for (const c of allDayCodesQ.data ?? []) {
-      const set = m.get(c.user_id) ?? new Set<string>();
-      set.add(c.day);
-      m.set(c.user_id, set);
+      const days = m.get(c.user_id) ?? new Map<string, string>();
+      days.set(c.day, c.pay_code);
+      m.set(c.user_id, days);
     }
     return m;
   }, [allDayCodesQ.data]);
@@ -1056,7 +1057,12 @@ function TimecardsPage() {
           const codedMs = tot.days
             .filter((d) => coded.has(toDayString(d.date)))
             .reduce((n, d) => n + d.workedMs, 0);
+          // ...except the plain overtime code, which counts as overtime.
+          const otCodedMs = tot.days
+            .filter((d) => isOvertimeCode(coded.get(toDayString(d.date)) ?? ""))
+            .reduce((n, d) => n + d.workedMs, 0);
           split = withoutCodedHours(split, codedMs);
+          split = { ...split, overtimeMs: split.overtimeMs + otCodedMs };
         }
         return {
           id: m.id,
@@ -1454,7 +1460,11 @@ function TimecardsPage() {
     if (!c) return null;
     return c.hours != null ? `${c.pay_code} ${Number(c.hours).toFixed(2)} ${t("hrs")}` : c.pay_code;
   };
-  const codeTotalsText = codeTotals.map((c) => ({
+  /** Hours under the plain overtime code: reported as Overtime, not on their own line. */
+  const overtimeCodedMs = codeTotals
+    .filter((c) => isOvertimeCode(c.code))
+    .reduce((n, c) => n + c.hours * 3_600_000, 0);
+  const codeTotalsText = codeTotals.filter((c) => !isOvertimeCode(c.code)).map((c) => ({
     code: c.code,
     hours: `${c.hours.toFixed(2)} ${t("hrs")}`,
   }));
@@ -1488,10 +1498,10 @@ function TimecardsPage() {
     () => [...dayCodes.keys()].reduce((n, day) => n + (workedByDay.get(day) ?? 0), 0),
     [dayCodes, workedByDay],
   );
-  const paySplit = useMemo(
-    () => withoutCodedHours(periodSplit, codedWorkedMs),
-    [periodSplit, codedWorkedMs],
-  );
+  const paySplit = useMemo(() => {
+    const s = withoutCodedHours(periodSplit, codedWorkedMs);
+    return { ...s, overtimeMs: s.overtimeMs + overtimeCodedMs };
+  }, [periodSplit, codedWorkedMs, overtimeCodedMs]);
   const cardOvertimeNote = cardRules.schedule_overtime
     ? scheduleOvertimeNote(cardRules.schedule_ot_threshold_minutes)
     : overtimeNote(cardRules, period === "week");
