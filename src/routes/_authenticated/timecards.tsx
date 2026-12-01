@@ -82,6 +82,7 @@ import {
   type SimplePunch,
 } from "@/lib/timecard-totals";
 import { fromDayString, toDayString } from "@/lib/day-string";
+import { payPeriodStart } from "@/lib/pay-period";
 import {
   payCodeTotals,
   usePayCodes,
@@ -205,13 +206,6 @@ type DayCode = {
 type PeriodNoteKind = "note" | "ot_slip" | "pay_code";
 const NOTE_KIND_LABEL: Record<string, string> = { note: "Note", ot_slip: "OT slip" };
 
-function startOfWeek(d: Date, weekStartDay = 1) {
-  const x = new Date(d);
-  const day = (x.getDay() - weekStartDay + 7) % 7;
-  x.setHours(0, 0, 0, 0);
-  x.setDate(x.getDate() - day);
-  return x;
-}
 function addDays(d: Date, n: number) {
   const x = new Date(d);
   x.setDate(x.getDate() + n);
@@ -325,9 +319,11 @@ function TimecardsPage() {
   // today's week on screen. Re-aligning a Sunday anchor to a Monday rule used
   // to step back to the Monday before it — the week before this one.
   const [focusDay, setFocusDay] = useState<Date>(() => new Date());
+  // A bi-weekly card starts on the company's week 1 (Company rules → Pay
+  // periods), so "Week 1" and "Week 2" on the card are the payroll's.
   const anchor = useMemo(
-    () => startOfWeek(focusDay, rules.week_start_day),
-    [focusDay, rules.week_start_day],
+    () => payPeriodStart(focusDay, rules.week_start_day, period === "biweek", rules.pay_period_week1),
+    [focusDay, rules.week_start_day, rules.pay_period_week1, period],
   );
   const [selectedUser, setSelectedUser] = useState<string | "me">("me");
   const [editingDay, setEditingDay] = useState<Date | null>(null);
