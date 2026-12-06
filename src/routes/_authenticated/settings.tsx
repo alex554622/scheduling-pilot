@@ -67,6 +67,8 @@ import { errorMessage } from "@/lib/error-message";
  */
 const searchSchema = z.object({
   tab: z.enum(["account", "companies", "organization", "rules", "positions", "teams"]).optional(),
+  /** Which Organization tab to open, e.g. `locations` from the time clock. */
+  section: z.enum(["general", "departments", "positions", "locations"]).optional(),
 });
 
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -82,7 +84,7 @@ export const Route = createFileRoute("/_authenticated/settings")({
 function SettingsPage() {
   const { primaryRole, loading } = useAuth();
   const t = useT("shell");
-  const { tab } = Route.useSearch();
+  const { tab, section } = Route.useSearch();
   const navigate = useNavigate();
   const isAdmin = primaryRole === "company_admin" || primaryRole === "super_admin";
   // Organization is a plan feature, as it was when it had its own menu item.
@@ -146,7 +148,7 @@ function SettingsPage() {
       ) : current === "positions" ? (
         <PositionRulesPanel />
       ) : current === "organization" ? (
-        <OrganizationPanel />
+        <OrganizationPanel initialTab={section} />
       ) : (
         <AccountSettings />
       )}

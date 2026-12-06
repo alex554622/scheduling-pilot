@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { useCapabilities } from "@/lib/capabilities";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,6 +30,16 @@ function WorksitePage() {
       navigate({ to: "/dashboard" });
     }
   }, [loading, primaryRole, navigate]);
+
+  // The worksite lives in Locations now: the default location is where people
+  // clock in. This page stays for plans without Organization, which have no
+  // Locations tab.
+  const { capabilities, isLoading: capsLoading } = useCapabilities();
+  useEffect(() => {
+    if (!capsLoading && capabilities.org_structure) {
+      navigate({ to: "/settings", search: { tab: "organization", section: "locations" }, replace: true });
+    }
+  }, [capsLoading, capabilities.org_structure, navigate]);
 
   const q = useQuery({
     queryKey: ["worksite", company?.id],

@@ -364,6 +364,7 @@ export type Database = {
           billing_mode: string
           created_at: string
           created_by: string | null
+          default_location_id: string | null
           data_retention_months: number | null
           geofence_radius_m: number
           id: string
@@ -385,6 +386,7 @@ export type Database = {
           billing_mode?: string
           created_at?: string
           created_by?: string | null
+          default_location_id?: string | null
           data_retention_months?: number | null
           geofence_radius_m?: number
           id?: string
@@ -406,6 +408,7 @@ export type Database = {
           billing_mode?: string
           created_at?: string
           created_by?: string | null
+          default_location_id?: string | null
           data_retention_months?: number | null
           geofence_radius_m?: number
           id?: string
@@ -2355,6 +2358,7 @@ export type Database = {
         }
       }
       reject_membership: { Args: { _user: string }; Returns: undefined }
+      set_default_location: { Args: { _location: string }; Returns: undefined }
       set_company_location: {
         Args: { _lat: number; _lng: number; _radius: number }
         Returns: undefined

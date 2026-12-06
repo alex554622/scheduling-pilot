@@ -99,7 +99,7 @@ export const time: Record<string, string> = {
   "Who's clocked in": "Quién ha registrado entrada",
   "Worksite settings": "Configuración del lugar de trabajo",
   "No worksite location set": "No hay ubicación del lugar de trabajo",
-  "Set your company's worksite location and geofence radius so employees can clock in.": "Define la ubicación del lugar de trabajo de tu empresa y el radio de la geocerca para que los empleados puedan registrar entrada.",
+  "Add a location with its pin in Settings → Organization → Locations. The default location is where employees clock in.": "Agrega una ubicación con su marcador en Configuración → Organización → Ubicaciones. La ubicación predeterminada es donde los empleados registran entrada.",
   "Open worksite settings →": "Abrir configuración del lugar de trabajo →",
   "Your company hasn't set a worksite yet. Ask a manager to configure it.": "Tu empresa aún no ha definido un lugar de trabajo. Pide a un gerente que lo configure.",
   "Waiting for GPS…": "Esperando el GPS…",

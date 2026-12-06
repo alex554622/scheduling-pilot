@@ -683,7 +683,7 @@ function TimeclockPage() {
             <p className="font-medium">{t("No worksite location set")}</p>
             <p>
               {t(
-                "Set your company's worksite location and geofence radius so employees can clock in.",
+                "Add a location with its pin in Settings → Organization → Locations. The default location is where employees clock in.",
               )}{" "}
               <Link to="/worksite" className="underline">
                 {t("Open worksite settings →")}

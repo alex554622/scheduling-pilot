@@ -656,4 +656,9 @@ export const people: Record<string, string> = {
   "Half-hour punch rounding": "Redondeo de registros a la media hora",
   "On: round clock-in and clock-out to the half hour": "Activado: redondear entrada y salida a la media hora",
   "Off: real punch times": "Desactivado: registros reales",
+  "Each site can carry its own geofence radius. The default location is the worksite people clock in at; the first one you add becomes the default.": "Cada sitio puede tener su propio radio de geocerca. La ubicación predeterminada es el lugar de trabajo donde se registra la entrada; la primera que agregues queda como predeterminada.",
+  "{name} is the default location but has no pin yet. Edit it and place the pin so people can clock in.": "{name} es la ubicación predeterminada pero aún no tiene marcador. Edítala y coloca el marcador para que se pueda registrar entrada.",
+  "Default · clock-in worksite": "Predeterminada · lugar de entrada",
+  "Make {name} the worksite people clock in at": "Hacer de {name} el lugar donde se registra la entrada",
+  "Make default": "Hacer predeterminada",
 };
