@@ -28,37 +28,44 @@ begin;
 -- there is none. Anyone whose current company is the copy moves to the copy's
 -- twin they belong to, or to no company.
 
-create temp table _empty_dupes on commit drop as
-select c.id, c.name
-  from public.companies c
- where exists (select 1 from public.companies o
-                where o.id <> c.id
-                  and lower(trim(o.name)) = lower(trim(c.name)))
-   and not exists (select 1 from public.locations l   where l.company_id = c.id)
-   and not exists (select 1 from public.shifts s      where s.company_id = c.id)
-   and not exists (select 1 from public.time_punches p where p.company_id = c.id)
-   and (select count(*) from public.company_memberships m where m.company_id = c.id) <= 1
-   -- Never both copies: keep the oldest of any group that is all empty.
-   and c.id <> (select o.id from public.companies o
-                 where lower(trim(o.name)) = lower(trim(c.name))
-                 order by (exists (select 1 from public.locations l where l.company_id = o.id)) desc,
-                          o.created_at, o.id
-                 limit 1);
+-- One block, so it needs no table kept between statements (Studio's editor
+-- doesn't keep one).
+do $$
+declare
+  d record;
+begin
+  for d in
+    select c.id, c.name
+      from public.companies c
+     where exists (select 1 from public.companies o
+                    where o.id <> c.id
+                      and lower(trim(o.name)) = lower(trim(c.name)))
+       and not exists (select 1 from public.locations l    where l.company_id = c.id)
+       and not exists (select 1 from public.shifts s       where s.company_id = c.id)
+       and not exists (select 1 from public.time_punches p where p.company_id = c.id)
+       and (select count(*) from public.company_memberships m where m.company_id = c.id) <= 1
+       -- Never every copy: keep the one with locations, else the oldest.
+       and c.id <> (select o.id from public.companies o
+                     where lower(trim(o.name)) = lower(trim(c.name))
+                     order by (exists (select 1 from public.locations l where l.company_id = o.id)) desc,
+                              o.created_at, o.id
+                     limit 1)
+  loop
+    update public.profiles p
+       set company_id = (
+         select o.id from public.companies o
+           join public.company_memberships m on m.company_id = o.id and m.user_id = p.id
+          where lower(trim(o.name)) = lower(trim(d.name)) and o.id <> d.id
+          order by o.created_at
+          limit 1)
+     where p.company_id = d.id;
 
-update public.profiles p
-   set company_id = (
-     select o.id from public.companies o
-       join _empty_dupes d on lower(trim(o.name)) = lower(trim(d.name)) and o.id <> d.id
-       join public.company_memberships m on m.company_id = o.id and m.user_id = p.id
-      where d.id = p.company_id
-      order by o.created_at
-      limit 1)
- where p.company_id in (select id from _empty_dupes);
+    update public.profiles set pending_company_id = null where pending_company_id = d.id;
 
-update public.profiles set pending_company_id = null
- where pending_company_id in (select id from _empty_dupes);
-
-delete from public.companies where id in (select id from _empty_dupes);
+    delete from public.companies where id = d.id;
+    raise notice 'Removed empty duplicate company "%" (%)', d.name, d.id;
+  end loop;
+end $$;
 
 -- ------------------------------------------------------ unique names ----
 
