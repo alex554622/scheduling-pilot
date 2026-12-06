@@ -557,4 +557,18 @@ export const time: Record<string, string> = {
   "{n} people": "{n} personas",
   "1 overdue break": "1 descanso atrasado",
   "{n} overdue breaks": "{n} descansos atrasados",
+  // Editing answered requests
+  "Edit time off": "Editar tiempo libre",
+  "{name}'s request. You can change it whether or not it has been answered.": "Solicitud de {name}. Puedes cambiarla aunque ya tenga respuesta.",
+  "Saving takes {name} off any shifts in these days; they become open shifts.": "Al guardar, {name} sale de sus turnos en estos días; quedan como turnos abiertos.",
+  "Shifts opened when this was approved are not given back. Reassign them on the schedule if needed.": "Los turnos que se abrieron al aprobarla no se devuelven. Reasígnalos en el horario si hace falta.",
+  "Request updated.": "Solicitud actualizada.",
+  "Request updated. 1 shift is now open on the schedule for someone to pick up.": "Solicitud actualizada. 1 turno quedó abierto en el horario para que alguien lo tome.",
+  "Request updated. {n} shifts are now open on the schedule for someone to pick up.": "Solicitud actualizada. {n} turnos quedaron abiertos en el horario para que alguien los tome.",
+  "Edit trade": "Editar intercambio",
+  "Select a status…": "Elige un estado…",
+  "Pick a status": "Elige un estado",
+  "Saving swaps the shifts now.": "Al guardar, los turnos se intercambian ahora.",
+  "Saving swaps the shifts back for any that haven't ended yet.": "Al guardar, los turnos que aún no terminan vuelven a quien los tenía.",
+  "Trade updated.": "Intercambio actualizado.",
 };

@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
-import { CalendarOff, Plus, Loader2, Check, X, Clock, Trash2 } from "lucide-react";
+import { CalendarOff, Plus, Loader2, Check, X, Clock, Trash2, Pencil } from "lucide-react";
 import { localeTag, useT } from "@/lib/i18n";
 import {
   ApprovalTrail, DecisionDialog, adminCanApprove, awaitsMe, useRequestApprovals, waitingSupervisors,
@@ -145,6 +145,8 @@ function TimeOffPage() {
   const [notice, setNotice] = useState<string | null>(null);
   // The request and answer the comment box is open for.
   const [deciding, setDeciding] = useState<{ r: RequestRow; approve: boolean } | null>(null);
+  // The request the edit window is open for.
+  const [editing, setEditing] = useState<RequestRow | null>(null);
 
   function refresh() {
     for (const key of ["time-off", "time-off-shifts", "shifts", "schedule-time-off", "request-approvals"]) {
@@ -248,6 +250,9 @@ function TimeOffPage() {
     (finished(r) && (isAdmin || r.employee_id === user?.id || scope.manages(r.employee_id))) ||
     (isAdmin && pastAndOpen(r));
   const clearable = visible.filter((r) => finished(r) && canDelete(r));
+  // Any request, whatever its answer: an admin, or a supervisor of the person.
+  // The database (edit_time_off) checks the same and keeps Approve for admins.
+  const canEdit = (r: RequestRow) => isAdmin || scope.manages(r.employee_id);
 
   return (
     <div className="space-y-6">
@@ -345,6 +350,11 @@ function TimeOffPage() {
                 {r.employee_id === user?.id && r.status === "pending" && !pastAndOpen(r) && (
                   <Button size="sm" variant="ghost" onClick={() => cancelMut.mutate(r.id)} disabled={busy}>{t("Cancel")}</Button>
                 )}
+                {canEdit(r) && (
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(r)} disabled={busy}>
+                    <Pencil className="h-4 w-4" /> {t("Edit")}
+                  </Button>
+                )}
                 {canDelete(r) && (
                   <DeleteRowButton
                     disabled={busy}
@@ -401,6 +411,25 @@ function TimeOffPage() {
       />
 
       {removal.dialog}
+
+      <EditRequestDialog
+        request={editing}
+        name={editing ? nameFor(editing.employee_id) : ""}
+        isAdmin={isAdmin}
+        onClose={() => setEditing(null)}
+        onSaved={(opened) => {
+          setEditing(null);
+          setActionError(null);
+          setNotice(
+            opened === 0
+              ? t("Request updated.")
+              : opened === 1
+                ? t("Request updated. 1 shift is now open on the schedule for someone to pick up.")
+                : t("Request updated. {n} shifts are now open on the schedule for someone to pick up.", { n: opened }),
+          );
+          refresh();
+        }}
+      />
 
       <NewRequestDialog
         open={open}
@@ -572,5 +601,129 @@ function NewRequestDialog({ open, onClose, userId, companyId, onSaved }: { open:
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Change a request's days, type, note or answer, whatever its status. Goes
+ * through edit_time_off, which opens the person's shifts in the new days when
+ * the result is approved (20261223120000_edit_answered_requests.sql).
+ */
+function EditRequestDialog({ request, name, isAdmin, onClose, onSaved }: {
+  request: RequestRow | null; name: string; isAdmin: boolean;
+  onClose: () => void; onSaved: (opened: number) => void;
+}) {
+  return (
+    <Dialog open={!!request} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        {/* Keyed so the form starts from this request each time it opens. */}
+        {request && (
+          <EditRequestForm key={request.id} request={request} name={name} isAdmin={isAdmin} onClose={onClose} onSaved={onSaved} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditRequestForm({ request, name, isAdmin, onClose, onSaved }: {
+  request: RequestRow; name: string; isAdmin: boolean;
+  onClose: () => void; onSaved: (opened: number) => void;
+}) {
+  const t = useT("time");
+  const [range, setRange] = useState<DateRange | undefined>({
+    from: new Date(request.start_date + "T00:00:00"),
+    to: new Date(request.end_date + "T00:00:00"),
+  });
+  const [kind, setKind] = useState(request.kind);
+  const [note, setNote] = useState(request.note ?? "");
+  const [status, setStatus] = useState(request.status);
+  const [err, setErr] = useState<string | null>(null);
+
+  const start = range?.from ? localDate(range.from.toISOString()) : null;
+  const end = range?.from ? localDate((range.to ?? range.from).toISOString()) : null;
+
+  // Pending only while it still is; Approved is an admin's answer, unless it
+  // already was one (then a supervisor may keep it while fixing the dates).
+  const statuses = [
+    ...(request.status === "pending" ? ["pending"] : []),
+    ...(isAdmin || request.status === "approved" ? ["approved"] : []),
+    "denied",
+    "cancelled",
+  ];
+
+  const willOpenShifts =
+    status === "approved" &&
+    (request.status !== "approved" || start !== request.start_date || end !== request.end_date);
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!start || !end) throw new Error(t("Pick at least one day"));
+      const { data, error } = await supabase.rpc("edit_time_off", {
+        _request: request.id, _start: start, _end: end, _kind: kind,
+        _note: note.trim() || null, _status: status,
+      });
+      if (error) throw error;
+      return (data as number | null) ?? 0;
+    },
+    onSuccess: onSaved,
+    onError: (e: unknown) => setErr(errorMessage(e)),
+  });
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t("Edit time off")}</DialogTitle>
+        <DialogDescription>{t("{name}'s request. You can change it whether or not it has been answered.", { name })}</DialogDescription>
+      </DialogHeader>
+      <div className="max-h-[70vh] space-y-4 overflow-y-auto py-2">
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">{t("Tap the first day, then the last day.")}</p>
+          <div className="flex justify-center rounded-lg border border-border">
+            <Calendar mode="range" selected={range} onSelect={setRange} defaultMonth={range?.from} />
+          </div>
+          {start && end && (
+            <p className="text-xs font-medium text-foreground">
+              {start === end ? fmtDate(start) : `${fmtDate(start)} – ${fmtDate(end)}`} ·{" "}
+              {days(start, end) === 1 ? t("1 day") : t("{n} days", { n: days(start, end) })}
+            </p>
+          )}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="ek">{t("Type")}</Label>
+            <select id="ek" value={kind} onChange={(e) => setKind(e.target.value)} className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm">
+              {Object.entries(KIND_WORD).map(([k, w]) => (<option key={k} value={k}>{t(w)}</option>))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="es">{t("Status")}</Label>
+            <select id="es" value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm">
+              {statuses.map((st) => (<option key={st} value={st}>{t(STATUS_WORD[st])}</option>))}
+            </select>
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="en">{t("Note (optional)")}</Label>
+          <Textarea id="en" value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
+        </div>
+        {willOpenShifts && (
+          <p className="rounded-md bg-warning/20 px-3 py-2 text-xs text-warning-foreground">
+            {t("Saving takes {name} off any shifts in these days; they become open shifts.", { name })}
+          </p>
+        )}
+        {request.status === "approved" && status !== "approved" && (
+          <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+            {t("Shifts opened when this was approved are not given back. Reassign them on the schedule if needed.")}
+          </p>
+        )}
+        {err && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>}
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>{t("Cancel")}</Button>
+        <Button type="button" onClick={() => { setErr(null); save.mutate(); }} disabled={save.isPending}>
+          {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />} {t("Save")}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

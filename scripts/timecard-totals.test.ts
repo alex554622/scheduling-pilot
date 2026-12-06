@@ -3,11 +3,13 @@
  */
 import {
   autoMealMs,
+  halfHourRoundingOn,
   hoursByLocation,
   splitByLocation,
   type LocationMove,
   punchesInPeriod,
   readBreak,
+  roundToHalfHour,
   totalsByPerson,
   type SimplePunch,
 } from "../src/lib/timecard-totals";
@@ -138,50 +140,56 @@ console.log("\npunch rounding, off by default");
 t = totalsByPerson([punch("a", "in", 3, 8, 2), punch("a", "out", 3, 16, 23)]).get("a")!;
 eq("counts to the minute", t.workedMs / MINUTE, 8 * 60 + 21);
 
-console.log("\nrounding to the nearest 5 minutes");
-// The clock-out the rule is named for: 2:23 reads 2:25.
-t = totalsByPerson([punch("a", "in", 3, 14), punch("a", "out", 3, 14, 23)], 5).get("a")!;
-eq("2:23 reads 2:25", clock(t.days[0].spans[0].outAt), "14:25");
-eq("and is paid to 2:25", t.workedMs / MINUTE, 25);
-
-t = totalsByPerson([punch("a", "in", 3, 14), punch("a", "out", 3, 14, 22)], 5).get("a")!;
-eq("2:22 reads 2:20 — nearest, not up", clock(t.days[0].spans[0].outAt), "14:20");
-
-t = totalsByPerson([punch("a", "in", 3, 8, 2), punch("a", "out", 3, 16, 23)], 5).get("a")!;
+console.log("\nhalf-hour rounding: the examples from the rule");
+// :00–:14 down to the hour, :15–:44 to the half hour, :45–:59 up.
+for (const [min, want] of [
+  [5, "13:00"],
+  [13, "13:00"],
+  [14, "13:00"],
+  [15, "13:30"],
+  [17, "13:30"],
+  [35, "13:30"],
+  [44, "13:30"],
+  [45, "14:00"],
+  [48, "14:00"],
+] as const) {
+  eq(`1:${String(min).padStart(2, "0")} reads ${want}`, clock(roundToHalfHour(new Date(at(3, 13, min))).toISOString()), want);
+}
 eq(
-  "both ends round",
-  [clock(t.days[0].spans[0].inAt), clock(t.days[0].spans[0].outAt)],
-  ["08:00", "16:25"],
+  "seconds don't move it: 1:14:59 is minute 14",
+  clock(roundToHalfHour(new Date(2026, 7, 3, 13, 14, 59)).toISOString()),
+  "13:00",
 );
-eq("hours follow the rounded times", t.workedMs / MINUTE, 8 * 60 + 25);
+eq("only 30 turns it on", [0, 5, 10, 15, 30].map(halfHourRoundingOn), [false, false, false, false, true]);
 
-t = totalsByPerson([punch("a", "in", 3, 8), punch("a", "out", 3, 16)], 5).get("a")!;
-eq("a punch already on the mark doesn't move", t.workedMs / HOUR, 8);
+console.log("\nhalf-hour rounding counts the hours");
+t = totalsByPerson([punch("a", "in", 3, 8, 13), punch("a", "out", 3, 16, 48)], 30).get("a")!;
+eq("8:13–4:48 counts as 8:00–5:00", t.workedMs / HOUR, 9);
+eq("the span still shows the real times", [clock(t.days[0].spans[0].shownInAt), clock(t.days[0].spans[0].shownOutAt)], ["08:13", "16:48"]);
+t = totalsByPerson([punch("a", "in", 3, 8, 13), punch("a", "out", 3, 16, 48)], 5).get("a")!;
+eq("a retired 5-minute setting counts real times", t.workedMs / MINUTE, 8 * 60 + 35);
+t = totalsByPerson([punch("a", "in", 3, 8, 13), punch("a", "out", 3, 16, 48)], 0).get("a")!;
+eq("off counts real times", t.workedMs / MINUTE, 8 * 60 + 35);
 
-console.log("\nrounding to the nearest 10 minutes");
-t = totalsByPerson([punch("a", "in", 3, 14), punch("a", "out", 3, 14, 23)], 10).get("a")!;
-eq("2:23 reads 2:20", clock(t.days[0].spans[0].outAt), "14:20");
-eq("and is paid to 2:20", t.workedMs / MINUTE, 20);
-
-t = totalsByPerson([punch("a", "in", 3, 14), punch("a", "out", 3, 14, 26)], 10).get("a")!;
-eq("2:26 reads 2:30", clock(t.days[0].spans[0].outAt), "14:30");
-
-console.log("\nrounding and breaks");
+console.log("\nhalf-hour rounding leaves breaks alone");
 t = totalsByPerson(
   [
     punch("a", "in", 3, 8, 2),
+    punch("a", "break_start", 3, 10, 5, 10),
+    punch("a", "break_end", 3, 10, 15),
     punch("a", "break_start", 3, 12, 1, 30),
-    punch("a", "break_end", 3, 12, 29),
-    punch("a", "out", 3, 16, 23),
+    punch("a", "break_end", 3, 12, 31),
+    punch("a", "out", 3, 16, 50),
   ],
-  5,
+  30,
 ).get("a")!;
-eq("the break rounds to half an hour", t.unpaidMs / MINUTE, 30);
-eq("and comes off the rounded shift", t.workedMs / MINUTE, 8 * 60 + 25 - 30);
+eq("a 10-minute break stays 10", Math.round(t.paidMs / MINUTE), 10);
+eq("a 30-minute break stays 30", t.unpaidMs / MINUTE, 30);
+eq("8:00–5:00 less the unpaid 30", t.workedMs / MINUTE, 9 * 60 - 30);
 
 console.log("\nrounding never moves a punch onto another day");
-// 11:58pm rounds to midnight, which belongs to the day it was punched.
-t = totalsByPerson([punch("a", "in", 3, 20), punch("a", "out", 3, 23, 58)], 5).get("a")!;
+// 11:50pm rounds to midnight, which belongs to the day it was punched.
+t = totalsByPerson([punch("a", "in", 3, 20), punch("a", "out", 3, 23, 50)], 30).get("a")!;
 eq("still one day", t.days.length, 1);
 eq("still the 3rd", t.days[0].date.getDate(), 3);
 eq("paid to midnight", t.workedMs / HOUR, 4);
@@ -384,11 +392,11 @@ t = totalsByPerson(day, 0, true, [
 eq("all at fire", t.byLocation, [{ locationId: "fire", workedMs: 7.5 * HOUR }]);
 
 console.log("\nrounding applies to the move too");
-t = totalsByPerson(day, 5, true, [{ user_id: "a", at: at(3, 11, 2), location_id: "traffic" }]).get(
+t = totalsByPerson(day, 30, true, [{ user_id: "a", at: at(3, 11, 10), location_id: "traffic" }]).get(
   "a",
 )!;
 eq(
-  "11:02 reads 11:00",
+  "11:10 counts from 11:00, like the shift it is in",
   t.byLocation.map((l) => [l.locationId, l.workedMs / HOUR]),
   [["traffic", 4.5], ["fire", 3]],
 );

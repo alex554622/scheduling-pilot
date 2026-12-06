@@ -360,4 +360,8 @@ export const schedule: Record<string, string> = {
   "All departments (read-only)": "Todos los departamentos (solo lectura)",
   "Every department, read-only. Switch to My departments to make changes.":
     "Todos los departamentos, solo lectura. Cambia a Mis departamentos para hacer cambios.",
+  "Full screen": "Pantalla completa",
+  "Exit full screen": "Salir de pantalla completa",
+  "This pay period": "Este periodo de pago",
+  "Pay period of": "Periodo de pago del",
 };

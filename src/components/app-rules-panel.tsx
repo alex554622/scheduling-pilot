@@ -31,6 +31,7 @@ import {
 import { errorMessage } from "@/lib/error-message";
 import { payPeriodStart } from "@/lib/pay-period";
 import { localeTag } from "@/lib/i18n";
+import { HALF_HOUR_ROUNDING, halfHourRoundingOn } from "@/lib/timecard-totals";
 
 /**
  * The shape and the defaults live in `@/lib/app-rules`, next to the hook every
@@ -295,41 +296,38 @@ export function AppRulesPanel() {
               <p className="text-sm font-medium text-foreground">{t("Punch rounding")}</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {t(
-                  "Clock-in, clock-out and break punches all read to the nearest mark, and hours are paid from those times. On a 5-minute rule 2:23 reads 2:25 and 2:22 reads 2:20; on a 10-minute rule 2:23 reads 2:20. The punch the clock recorded is never changed — a manager editing a day still sees the real time.",
+                  "Counts each day's hours from clock-in and clock-out rounded to the half hour: minutes :00–:14 round down to the hour, :15–:44 to the half hour, :45–:59 up to the next hour. Breaks are not rounded. The timecard still shows the real punch times and the actual hours, and the punches themselves are never changed. A position's own setting overrides this one.",
                 )}
               </p>
-              <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 <ModeChoice
-                  active={rules.punch_round_minutes <= 0}
+                  active={!halfHourRoundingOn(rules.punch_round_minutes)}
                   onClick={() => set("punch_round_minutes", 0)}
                   title="Off"
-                  detail="Pay to the minute, exactly as punched."
+                  detail="Hours from the real punch times, to the minute."
                 />
                 <ModeChoice
-                  active={rules.punch_round_minutes === 5}
-                  onClick={() => set("punch_round_minutes", 5)}
-                  title="Nearest 5 minutes"
-                  detail="2:23 → 2:25. Quarter-hour marks stay put."
-                />
-                <ModeChoice
-                  active={rules.punch_round_minutes === 10}
-                  onClick={() => set("punch_round_minutes", 10)}
-                  title="Nearest 10 minutes"
-                  detail="2:23 → 2:20, and 2:26 → 2:30."
+                  active={halfHourRoundingOn(rules.punch_round_minutes)}
+                  onClick={() => set("punch_round_minutes", HALF_HOUR_ROUNDING)}
+                  title="Round to the half hour"
+                  detail="1:14 → 1:00, 1:15 → 1:30, 1:44 → 1:30, 1:45 → 2:00."
                 />
               </div>
-              {/* The setting used to be a free-form minute count, so a company
-                  can be on a value none of these three buttons show. */}
-              {rules.punch_round_minutes > 0 &&
-                rules.punch_round_minutes !== 5 &&
-                rules.punch_round_minutes !== 10 && (
-                  <p className="mt-2 text-xs text-warning-foreground">
-                    {t(
-                      "Currently set to {n} minutes. Picking one of the options above replaces it.",
-                      { n: rules.punch_round_minutes },
-                    )}
-                  </p>
+              {/* The old rule was nearest-N-minutes; a value it left behind
+                  now counts as off until someone picks. */}
+              {rules.punch_round_minutes > 0 && !halfHourRoundingOn(rules.punch_round_minutes) && (
+                <p className="mt-2 text-xs text-warning-foreground">
+                  {t(
+                    "This company was on the retired nearest {n} minutes rule, which no longer applies: hours count from the real punch times until you pick an option above.",
+                    { n: rules.punch_round_minutes },
+                  )}
+                </p>
+              )}
+              <p className="mt-2 text-xs text-muted-foreground">
+                {t(
+                  "Before paying from rounded hours, have the rule reviewed against your state's wage-and-hour law. California in particular limits rounding.",
                 )}
+              </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -858,7 +856,7 @@ function PayPeriodSection({
         <h3 className="font-semibold text-foreground">{t("Pay periods")}</h3>
       </div>
       <p className="mb-4 text-sm text-muted-foreground">
-        {t("Admins and supervisors can change these. Timecards build their weekly and bi-weekly cards from them.")}
+        {t("Admins and supervisors can change these. The schedule and the timecards both follow them: each week starts on this day, and the schedule's 2-week view shows the bi-weekly pay period.")}
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Week starts on">
