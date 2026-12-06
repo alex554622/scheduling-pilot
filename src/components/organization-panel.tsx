@@ -14,7 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { ORG_STRUCTURE_KEY, useOrgStructure } from "@/lib/use-org-structure";
 import { activeOrCurrent, diffIds, type OrgItem } from "@/lib/org-structure";
 import { useT } from "@/lib/i18n";
-import { Building2, MapPin, BriefcaseBusiness, Plus, Trash2, Pencil, Loader2, Crosshair, Globe } from "lucide-react";
+import { Building2, MapPin, BriefcaseBusiness, Plus, Trash2, Pencil, Loader2, Crosshair, Globe, Star } from "lucide-react";
 import { errorMessage } from "@/lib/error-message";
 
 type Department = { id: string; name: string; description: string | null };
@@ -28,7 +28,11 @@ type Location = {
  * Departments, positions and locations. Shown as the
  * "Organization" tab of Settings; the old /organization address forwards there.
  */
-export function OrganizationPanel() {
+export function OrganizationPanel({
+  initialTab = "general",
+}: {
+  initialTab?: "general" | "departments" | "positions" | "locations";
+} = {}) {
   const t = useT("people");
   const { company, primaryRole, loading } = useAuth();
   const navigate = useNavigate();
@@ -52,7 +56,7 @@ export function OrganizationPanel() {
         </p>
       </div>
 
-      <Tabs defaultValue="general">
+      <Tabs defaultValue={initialTab}>
         <TabsList className="flex-wrap">
           <TabsTrigger value="general"><Globe className="mr-2 h-4 w-4" />{t("General")}</TabsTrigger>
           <TabsTrigger value="departments"><Building2 className="mr-2 h-4 w-4" />{t("Departments")}</TabsTrigger>
@@ -728,6 +732,40 @@ function LocationsTab({ companyId }: { companyId: string }) {
 
   const rows = useMemo(() => q.data ?? [], [q.data]);
 
+  // The default location is the worksite people clock in at: the database
+  // copies its pin and radius onto the company (default_location_id, see
+  // 20261224120000_default_location_is_worksite.sql). The first location
+  // added becomes the default; an admin picks another here.
+  const defaultQ = useQuery({
+    queryKey: ["company-default-location", companyId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("companies").select("default_location_id").eq("id", companyId).maybeSingle();
+      // Before that migration the column isn't there: no default to show.
+      if (error) return { id: null as string | null, ready: false };
+      return { id: (data?.default_location_id as string | null) ?? null, ready: true };
+    },
+  });
+  const defaultId = defaultQ.data?.id ?? null;
+  const defaultReady = defaultQ.data?.ready ?? false;
+  const defaultRow = rows.find((l) => l.id === defaultId) ?? null;
+
+  function refreshWorksite() {
+    for (const key of ["locations", "company-default-location", "timeclock-company", "worksite"]) {
+      qc.invalidateQueries({ queryKey: [key] });
+    }
+  }
+
+  const makeDefault = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc("set_default_location", { _location: id });
+      if (error) throw error;
+    },
+    onMutate: () => setErr(null),
+    onSuccess: refreshWorksite,
+    onError: (e: unknown) => setErr(errorMessage(e)),
+  });
+
   const save = useMutation({
     mutationFn: async () => {
       if (!draft) return;
@@ -749,7 +787,7 @@ function LocationsTab({ companyId }: { companyId: string }) {
       }
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["locations"] });
+      refreshWorksite();
       qc.invalidateQueries({ queryKey: [ORG_STRUCTURE_KEY] });
       setDraft(null); setErr(null);
     },
@@ -761,7 +799,7 @@ function LocationsTab({ companyId }: { companyId: string }) {
       const { error } = await supabase.from("locations").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["locations"] }); setSelectedId(null); },
+    onSuccess: () => { refreshWorksite(); setSelectedId(null); },
     onError: (e: unknown) => setErr(errorMessage(e)),
   });
 
@@ -809,7 +847,11 @@ function LocationsTab({ companyId }: { companyId: string }) {
 
       <Panel
         title={t("Locations")}
-        subtitle={t("Each site can carry its own geofence radius.")}
+        subtitle={
+          defaultReady
+            ? t("Each site can carry its own geofence radius. The default location is the worksite people clock in at; the first one you add becomes the default.")
+            : t("Each site can carry its own geofence radius.")
+        }
         action={
           <Button size="sm" onClick={() => { setErr(null); setSelectedId(null); setDraft({ name: "", address: "", latitude: "", longitude: "", radius: 200, isActive: true }); }}>
             <Plus className="mr-2 h-4 w-4" />{t("Add")}
@@ -869,6 +911,11 @@ function LocationsTab({ companyId }: { companyId: string }) {
           : rows.length === 0 ? <EmptyState>{t("No locations yet.")}</EmptyState>
           : (
             <>
+              {defaultReady && defaultRow && (defaultRow.latitude == null || defaultRow.longitude == null) && (
+                <p className="mb-2 rounded-md bg-warning/20 px-3 py-2 text-xs text-warning-foreground">
+                  {t("{name} is the default location but has no pin yet. Edit it and place the pin so people can clock in.", { name: defaultRow.name })}
+                </p>
+              )}
               <ul className="divide-y divide-border">
                 {rows.map((l) => (
                   <li key={l.id}
@@ -878,6 +925,11 @@ function LocationsTab({ companyId }: { companyId: string }) {
                       <p className={`flex items-center gap-2 truncate text-sm font-medium text-foreground ${isActive(l.id) ? "" : "opacity-60"}`}>
                         {l.name}
                         {!isActive(l.id) && <InactiveTag />}
+                        {defaultReady && l.id === defaultId && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">
+                            <Star className="h-3 w-3 fill-current" />{t("Default · clock-in worksite")}
+                          </span>
+                        )}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
                         {l.address || (l.latitude != null ? `${l.latitude.toFixed(4)}, ${l.longitude?.toFixed(4)}` : t("No pin set"))}
@@ -885,6 +937,13 @@ function LocationsTab({ companyId }: { companyId: string }) {
                       </p>
                     </div>
                     <div className="flex shrink-0 gap-1">
+                      {defaultReady && l.id !== defaultId && (
+                        <Button variant="ghost" size="sm" disabled={makeDefault.isPending}
+                          title={t("Make {name} the worksite people clock in at", { name: l.name })}
+                          onClick={(e) => { e.stopPropagation(); makeDefault.mutate(l.id); }}>
+                          <Star className="mr-1 h-4 w-4" />{t("Make default")}
+                        </Button>
+                      )}
                       <Button variant="ghost" size="sm" aria-label={t("Edit {name}", { name: l.name })}
                         onClick={(e) => {
                           e.stopPropagation(); setErr(null);
