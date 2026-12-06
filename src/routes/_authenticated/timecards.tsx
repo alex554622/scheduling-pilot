@@ -1551,6 +1551,27 @@ function TimecardsPage() {
     return payCodeTotals([...fromDays, ...notes]).filter((c) => c.hours > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dayCodes, notes, workedByDay]);
+  /**
+   * Pay-code hours that are not clock time: hours typed for a day off
+   * (Holiday 9.00 hrs) and pay-code notes on days nobody clocked in. Hours
+   * coded on a worked day are already in the worked total, so never twice.
+   */
+  const codedOffMs = useMemo(() => {
+    let ms = 0;
+    for (const c of dayCodes.values())
+      if (c.hours != null && !((workedByDay.get(c.day) ?? 0) > 0)) ms += Number(c.hours) * 3_600_000;
+    for (const n of notes)
+      if (
+        n.kind === "pay_code" &&
+        n.pay_code &&
+        !dayCodes.has(n.note_date) &&
+        !((workedByDay.get(n.note_date) ?? 0) > 0)
+      )
+        ms += Number(n.hours ?? 0) * 3_600_000;
+    return ms;
+  }, [dayCodes, notes, workedByDay]);
+  /** The card's total hours: everything worked plus every pay-coded hour off the clock. */
+  const periodTotalMs = grouped.weekTotal + codedOffMs;
   /** A day's pay type as the printed line reads it: "Brevmnt=BV", or "Sick 8.00 hrs" on a day off. */
   const dayCodeText = (day: Date): string | null => {
     const c = dayCodes.get(toDayString(day));
@@ -1756,8 +1777,8 @@ function TimecardsPage() {
       totals: {
         unpaid: fmtHours(grouped.weekUnpaid),
         paid: fmtHours(grouped.weekPaid),
-        worked: fmtHours(grouped.weekTotal),
-        workedDecimal: dec(grouped.weekTotal),
+        worked: fmtHours(periodTotalMs),
+        workedDecimal: dec(periodTotalMs),
       },
       regular: fmtHours(regularMs),
       regularDecimal: dec(regularMs),
@@ -1872,7 +1893,7 @@ function TimecardsPage() {
       })),
     })),
     totals: {
-      workedMs: grouped.weekTotal,
+      workedMs: periodTotalMs,
       unpaidBreakMs: grouped.weekUnpaid,
       paidBreakMs: grouped.weekPaid,
     },
@@ -2922,7 +2943,7 @@ function TimecardsPage() {
                     <div
                       className={`text-right font-semibold ${isOT ? "text-amber-700 dark:text-amber-300" : "text-foreground"}`}
                     >
-                      {fmtHours(grouped.weekTotal)}
+                      {fmtHours(periodTotalMs)}
                     </div>
                   </div>
                 );
