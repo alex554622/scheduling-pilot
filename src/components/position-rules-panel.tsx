@@ -31,6 +31,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { errorMessage } from "@/lib/error-message";
+import { HALF_HOUR_ROUNDING, halfHourRoundingOn } from "@/lib/timecard-totals";
 
 type Row = { key: PositionRuleKey; label: string; detail?: string };
 
@@ -100,7 +101,7 @@ const REMINDER_RULES: { key: PositionRuleKey; label: string; max: number }[] = [
   { key: "lunch_reminder_hours", label: "Flag no meal break after (hours)", max: 24 },
 ];
 
-const ROUNDING = [0, 5, 10, 15];
+
 const hhmm = (v: string) => v.slice(0, 5);
 
 /**
@@ -473,35 +474,39 @@ export function PositionRulesPanel() {
         </div>
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label htmlFor="position-rules-round">{t("Round punches to")}</Label>
+            <Label htmlFor="position-rules-round">{t("Half-hour punch rounding")}</Label>
+            {/* Set here, it overrides the company's rule for everyone in the
+                position; left on "Company setting", they follow the company. */}
             <select
               id="position-rules-round"
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               value={
                 draft.punch_round_minutes === undefined
                   ? "inherit"
-                  : String(draft.punch_round_minutes)
+                  : halfHourRoundingOn(draft.punch_round_minutes)
+                    ? "on"
+                    : "off"
               }
               onChange={(e) =>
                 set(
                   "punch_round_minutes",
-                  e.target.value === "inherit" ? undefined : Number(e.target.value),
+                  e.target.value === "inherit"
+                    ? undefined
+                    : e.target.value === "on"
+                      ? HALF_HOUR_ROUNDING
+                      : 0,
                 )
               }
             >
               <option value="inherit">
                 {t("Company setting ({value})", {
-                  value:
-                    companyRules.punch_round_minutes > 0
-                      ? t("{n} min", { n: companyRules.punch_round_minutes })
-                      : t("No rounding"),
+                  value: halfHourRoundingOn(companyRules.punch_round_minutes)
+                    ? t("On")
+                    : t("Off"),
                 })}
               </option>
-              {ROUNDING.map((n) => (
-                <option key={n} value={n}>
-                  {n === 0 ? t("No rounding") : t("Nearest {n} minutes", { n })}
-                </option>
-              ))}
+              <option value="on">{t("On: round clock-in and clock-out to the half hour")}</option>
+              <option value="off">{t("Off: real punch times")}</option>
             </select>
           </div>
           <div className="rounded-lg border border-border bg-muted/30 p-3">

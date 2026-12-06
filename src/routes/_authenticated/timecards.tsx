@@ -75,7 +75,8 @@ import {
   punchesInPeriod,
   readBreak,
   roundPunches,
-  roundToMinutes,
+  halfHourRoundingOn,
+  shownAt,
   totalsByPerson,
   type LocationHours,
   type LocationMove,
@@ -214,8 +215,9 @@ function addDays(d: Date, n: number) {
 function fmtDate(d: Date) {
   return d.toLocaleDateString(localeTag(), { weekday: "short", month: "short", day: "numeric" });
 }
-function fmtTime(s: string, roundMin = 0) {
-  return roundToMinutes(new Date(s), roundMin).toLocaleTimeString(localeTag() ?? [], {
+/** A time as the clock recorded it. Punch rounding never changes what the card shows. */
+function fmtTime(s: string) {
+  return new Date(s).toLocaleTimeString(localeTag() ?? [], {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -224,10 +226,10 @@ function fmtTime(s: string, roundMin = 0) {
 type BreakSpan = { startAt: string; endAt: string; paid: boolean };
 
 /** "12:00 PM – 12:30 PM" for each break of one kind, the way the schedule line reads. */
-function breakTimes(spans: BreakSpan[], paid: boolean, roundMin = 0): string[] {
+function breakTimes(spans: BreakSpan[], paid: boolean): string[] {
   return spans
     .filter((b) => b.paid === paid)
-    .map((b) => `${fmtTime(b.startAt, roundMin)} – ${fmtTime(b.endAt, roundMin)}`);
+    .map((b) => `${fmtTime(b.startAt)} – ${fmtTime(b.endAt)}`);
 }
 
 /** 6.00, 29.90 — decimal hours, the unit payroll actually takes. */
@@ -1460,6 +1462,23 @@ function TimecardsPage() {
           mealOverride,
         ).get(targetUserId)
       : undefined;
+    // The same card counted from the real punch times, so the hours actually
+    // worked stay on record beside the rounded ones (payroll compliance).
+    const rounding = halfHourRoundingOn(cardRules.punch_round_minutes);
+    const unrounded =
+      rounding && targetUserId
+        ? totalsByPerson(
+            punchesQ.data ?? [],
+            0,
+            cardRules.cap_break_to_length,
+            movesQ.data ?? [],
+            () => paidMeals,
+            () => cardMeal,
+            mealOverride,
+          ).get(targetUserId)
+        : undefined;
+    const actualWorkedMs =
+      weekTotal + (unrounded && person ? unrounded.workedMs - person.workedMs : 0);
     const byLocation = person?.byLocation ?? [];
     const splits = new Map(
       (person?.days ?? []).flatMap((d) => d.spans).map((sp) => [sp.inAt, sp.byLocation] as const),
@@ -1480,7 +1499,18 @@ function TimecardsPage() {
         diffMs: slice.reduce((n, r) => n + r.diffMs, 0),
       });
     }
-    return { rows, weekTotal, weekUnpaid, weekPaid, periodDiff, byLocation, splits, weeks };
+    return {
+      rows,
+      weekTotal,
+      actualWorkedMs,
+      rounding,
+      weekUnpaid,
+      weekPaid,
+      periodDiff,
+      byLocation,
+      splits,
+      weeks,
+    };
   }, [
     punchesQ.data,
     movesQ.data,
@@ -1712,16 +1742,16 @@ function TimecardsPage() {
       return r.pairs.map((p, i) => ({
         date: i === 0 ? fmtDate(r.date) : "",
         scheduled: i === 0 ? (scheduledByDay.get(toDayString(r.date)) ?? undefined) : undefined,
-        clockIn: fmtTime(p.in.at, cardRules.punch_round_minutes),
-        clockOut: p.out ? fmtTime(p.out.at, cardRules.punch_round_minutes) : "—",
+        clockIn: fmtTime(shownAt(p.in)),
+        clockOut: p.out ? fmtTime(shownAt(p.out)) : "—",
         unpaid:
           p.unpaidBreakMs + p.autoMealMs > 0 ? fmtHours(p.unpaidBreakMs + p.autoMealMs) : "—",
         paid: p.paidBreakMs > 0 ? fmtHours(p.paidBreakMs) : "—",
         unpaidTimes: detailed
-          ? breakTimes(p.breakSpans, false, cardRules.punch_round_minutes).join("\n") || undefined
+          ? breakTimes(p.breakSpans, false).join("\n") || undefined
           : undefined,
         paidTimes: detailed
-          ? breakTimes(p.breakSpans, true, cardRules.punch_round_minutes).join("\n") || undefined
+          ? breakTimes(p.breakSpans, true).join("\n") || undefined
           : undefined,
         hours: i === 0 ? fmtHours(r.totalMs) : "",
         notes: [
@@ -1803,7 +1833,7 @@ function TimecardsPage() {
         : [],
       overtimeNote: cardOvertimeNote,
       absences: absenceSummary.map((a) => ({ label: a.label, days: daysText(a.days) })),
-      roundNote: `${cardRules.punch_round_minutes > 0 ? t("Punch times and hours rounded to the nearest {n} minutes.", { n: cardRules.punch_round_minutes }) : t("Punch times shown as recorded.")} ${t("Unpaid break time is deducted from hours worked; paid break time is not.")}`,
+      roundNote: `${grouped.rounding ? t("Punch times shown as recorded. Hours count clock-in and clock-out rounded to the half hour; actual hours worked: {hours}.", { hours: dec(grouped.actualWorkedMs) }) : t("Punch times shown as recorded.")} ${t("Unpaid break time is deducted from hours worked; paid break time is not.")}`,
       filename: `${detailed ? "detailed-timecard" : "timecard"}-${employeeName.replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "")}-${rangeStart.toISOString().slice(0, 10)}.pdf`,
     };
   }
@@ -1878,14 +1908,14 @@ function TimecardsPage() {
       emptyNote: r.pairs.length === 0 ? noPunchNote(r.date) : null,
       scheduled: scheduledByDay.get(toDayString(r.date)) ?? null,
       pairs: r.pairs.map((p) => ({
-        inAt: p.in.at,
-        outAt: p.out?.at ?? null,
+        inAt: shownAt(p.in),
+        outAt: p.out ? shownAt(p.out) : null,
         unpaidBreakMs: p.unpaidBreakMs + p.autoMealMs,
         paidBreakMs: p.paidBreakMs,
         unpaidBreakTimes: detailed
-          ? breakTimes(p.breakSpans, false, cardRules.punch_round_minutes)
+          ? breakTimes(p.breakSpans, false)
           : [],
-        paidBreakTimes: detailed ? breakTimes(p.breakSpans, true, cardRules.punch_round_minutes) : [],
+        paidBreakTimes: detailed ? breakTimes(p.breakSpans, true) : [],
         offSite: isManager && (!p.in.within_geofence || (!!p.out && !p.out.within_geofence)),
         late: lateText(p.in.id),
         diff: diffRule && p.diffMs > 0 ? `${diffRule.diff_label} ${fmtHours(p.diffMs)}` : null,
@@ -1906,8 +1936,8 @@ function TimecardsPage() {
       ? grouped.byLocation.map((l) => ({ name: locationName(l.locationId), ms: l.workedMs }))
       : [],
     overtimeNote: cardOvertimeNote,
-    roundMinutes: cardRules.punch_round_minutes,
-    formatTime: (iso) => fmtTime(iso, cardRules.punch_round_minutes),
+    roundedActualMs: grouped.rounding ? grouped.actualWorkedMs : null,
+    formatTime: (iso) => fmtTime(iso),
     formatHours: fmtHours,
   };
 
@@ -2499,10 +2529,10 @@ function TimecardsPage() {
                                   {i === 0 ? fmtDayShort(d.date) : ""}
                                 </td>
                                 <td className="px-3 py-1.5 text-foreground">
-                                  {fmtTime(span.inAt, rulesFor(r.id).punch_round_minutes)}
+                                  {fmtTime(span.shownInAt)}
                                   {" – "}
                                   {span.outAt ? (
-                                    fmtTime(span.outAt, rulesFor(r.id).punch_round_minutes)
+                                    fmtTime(span.shownOutAt!)
                                   ) : (
                                     <span className="text-warning-foreground">
                                       {t("still clocked in")}
@@ -2678,11 +2708,11 @@ function TimecardsPage() {
                                 : "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                             }`}
                           >
-                            {t("IN")} {fmtTime(p.in.at, cardRules.punch_round_minutes)}
+                            {t("IN")} {fmtTime(shownAt(p.in))}
                           </span>
                           {p.out ? (
                             <span className="rounded bg-blue-100 dark:bg-blue-500/15 px-1.5 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-300">
-                              {t("OUT")} {fmtTime(p.out.at, cardRules.punch_round_minutes)}
+                              {t("OUT")} {fmtTime(shownAt(p.out))}
                               {/* Set ahead by a manager: still on the clock until then. */}
                               {new Date(p.out.at).getTime() > Date.now() && ` · ${t("scheduled")}`}
                             </span>
@@ -2712,7 +2742,7 @@ function TimecardsPage() {
                               canCorrect={canEditCard && targetUserId !== user?.id}
                               target={{
                                 inPunchId: p.in.id,
-                                shiftLabel: `${fmtDate(r.date)} · ${fmtTime(p.in.at, cardRules.punch_round_minutes)} – ${fmtTime(p.out.at, cardRules.punch_round_minutes)}`,
+                                shiftLabel: `${fmtDate(r.date)} · ${fmtTime(shownAt(p.in))} – ${fmtTime(shownAt(p.out))}`,
                                 ruleMinutes: Math.round(p.ruleMealMs / 60_000),
                                 deductedMinutes: Math.round(p.autoMealMs / 60_000),
                                 adjustment: mealAdj.get(p.in.id),
@@ -2734,7 +2764,7 @@ function TimecardsPage() {
                                   })
                                 }
                                 aria-label={t("Location for the shift starting {time}", {
-                                  time: fmtTime(p.in.at, cardRules.punch_round_minutes),
+                                  time: fmtTime(shownAt(p.in)),
                                 })}
                               >
                                 <option value="">{t("No location")}</option>
@@ -2821,8 +2851,8 @@ function TimecardsPage() {
                               className="text-[10px] font-normal text-muted-foreground"
                             >
                               <Coffee className="mr-0.5 inline h-2.5 w-2.5 align-[-1px]" />
-                              {fmtTime(b.startAt, cardRules.punch_round_minutes)} –{" "}
-                              {fmtTime(b.endAt, cardRules.punch_round_minutes)}{" "}
+                              {fmtTime(b.startAt)} –{" "}
+                              {fmtTime(b.endAt)}{" "}
                               {b.paid ? t("paid") : t("unpaid")}
                             </div>
                           ))}
@@ -2944,6 +2974,14 @@ function TimecardsPage() {
                       className={`text-right font-semibold ${isOT ? "text-amber-700 dark:text-amber-300" : "text-foreground"}`}
                     >
                       {fmtHours(periodTotalMs)}
+                      {/* Rounding on: the hours actually worked, kept beside the rounded total. */}
+                      {grouped.rounding && (
+                        <div className="text-xs font-normal text-muted-foreground">
+                          {t("Actual worked {time}", { time: fmtHours(grouped.actualWorkedMs) })}
+                          <br />
+                          {t("Rounded to the half hour")}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

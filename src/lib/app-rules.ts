@@ -8,6 +8,7 @@ export type AppRules = {
   daily_overtime_hours: number;
   /** Hours in one day before double time. 0 = off. */
   daily_double_time_hours: number;
+  /** 30 = clock-in/out round to the half hour for counting hours; 0 = off. See `halfHourRoundingOn`. */
   punch_round_minutes: number;
   workday_start_hour: number;
   require_geofence: boolean;

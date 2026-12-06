@@ -8,34 +8,60 @@
  */
 
 /**
- * Round a Date to the nearest N minutes (0 = no rounding).
- *
- * Nearest, not up and not down: with a 5-minute rule 2:23 reads 2:25 and 2:22
- * reads 2:20, so the rounding costs the employee no more than it costs the
- * company. Lives here rather than with the rest of the rules because this
- * module is the one that turns punches into hours, and it has to stay free of
- * React and Supabase imports so the test script can run it under bun.
+ * The stored value of `punch_round_minutes` that turns half-hour rounding on.
+ * The setting is on or off: 30 is on, anything else (0, or a 5/10/15 left
+ * over from the retired nearest-N-minutes rule) is off.
  */
-export function roundToMinutes(d: Date, minutes: number): Date {
-  if (!minutes || minutes <= 0) return d;
-  const ms = minutes * 60_000;
-  return new Date(Math.round(d.getTime() / ms) * ms);
+export const HALF_HOUR_ROUNDING = 30;
+
+/** Whether a company's or position's `punch_round_minutes` turns half-hour rounding on. */
+export function halfHourRoundingOn(punchRoundMinutes: number | null | undefined): boolean {
+  return punchRoundMinutes === HALF_HOUR_ROUNDING;
 }
 
 /**
- * The same punches as the rounding rule says they read.
- *
- * Hours are counted from these, not from the raw rows — a card that printed
- * "in 8:00, out 4:25" while paying from 7:58 to 4:23 was showing one thing and
- * paying another. The raw punch is never overwritten; only this reading of it
- * is rounded, so a manager editing a day still sees what the clock recorded.
+ * A punch time on the half-hour rule, by its minute on the clock:
+ * :00–:14 down to the hour, :15–:44 to the half hour, :45–:59 up to the next
+ * hour. 1:14 → 1:00, 1:15 → 1:30, 1:44 → 1:30, 1:45 → 2:00. Seconds don't
+ * move it: 1:14:59 is still minute 14. Lives here because this module turns
+ * punches into hours and has to stay free of React and Supabase imports so
+ * the test scripts can run it under bun.
  */
-export function roundPunches<T extends { at: string }>(punches: T[], minutes: number): T[] {
-  if (!minutes || minutes <= 0) return punches;
-  return punches.map((p) => ({
-    ...p,
-    at: roundToMinutes(new Date(p.at), minutes).toISOString(),
-  }));
+export function roundToHalfHour(d: Date): Date {
+  const x = new Date(d);
+  const m = x.getMinutes();
+  x.setMinutes(m < 15 ? 0 : m < 45 ? 30 : 60, 0, 0);
+  return x;
+}
+
+/**
+ * The punches as the hours are counted from them: clock-ins and clock-outs on
+ * the half-hour rule when it is on, everything else (breaks) as punched — a
+ * 10-minute break must not become a 30. Items with no `kind` (location moves)
+ * follow the shift's rounding so they stay inside it. Order is kept, so sort
+ * by the real times first.
+ *
+ * Only for counting hours. The card always shows the times the clock
+ * recorded, and the punch rows themselves are never changed.
+ */
+export function roundPunches<T extends { at: string }>(
+  punches: T[],
+  punchRoundMinutes: number,
+): (T & { rawAt?: string })[] {
+  if (!halfHourRoundingOn(punchRoundMinutes)) return punches;
+  return punches.map((p) => {
+    const kind = (p as { kind?: string }).kind;
+    if (kind !== undefined && kind !== "in" && kind !== "out") return p;
+    return { ...p, at: roundToHalfHour(new Date(p.at)).toISOString(), rawAt: p.at };
+  });
+}
+
+/**
+ * The time to show for a punch: what the clock recorded, even when the hours
+ * were counted from its rounded reading (`roundPunches` keeps it as `rawAt`).
+ */
+export function shownAt(p: { at: string }): string {
+  return (p as { rawAt?: string }).rawAt ?? p.at;
 }
 
 /** A paid 10-minute break still counts as time worked; 30 and 60 do not. */
@@ -249,8 +275,12 @@ export function groupByShiftDay<T extends { user_id: string; kind: PunchKind; at
 
 /** One clock-in to clock-out. `outAt` is null while someone is still on the clock. */
 export interface ShiftSpan {
+  /** The clock-in as counted: rounded when half-hour rounding is on. */
   inAt: string;
   outAt: string | null;
+  /** The clock-in and clock-out as recorded, for showing. */
+  shownInAt: string;
+  shownOutAt: string | null;
   /** Clock-out minus clock-in, breaks included. */
   grossMs: number;
   /** What gets paid: gross less unpaid break time and the automatic meal break. */
@@ -377,6 +407,8 @@ function openSpan(p: SimplePunch): ShiftSpan {
   return {
     inAt: p.at,
     outAt: null,
+    shownInAt: shownAt(p),
+    shownOutAt: null,
     grossMs: 0,
     workedMs: 0,
     autoMealMs: 0,
@@ -386,7 +418,9 @@ function openSpan(p: SimplePunch): ShiftSpan {
 }
 
 /**
- * @param roundMinutes the company's punch-rounding rule; 0 counts raw times.
+ * @param roundMinutes the person's `punch_round_minutes`: 30 counts clock-in
+ * and clock-out on the half-hour rule (see `roundPunches`), anything else
+ * counts the real times.
  * @param capBreaks the company's `cap_break_to_length` rule — see `readBreak`.
  * @param moves mid-shift location changes, for splitting each shift's hours
  * by place. Rounded by the same rule as the punches.
@@ -500,6 +534,8 @@ export function totalsByPerson(
             detail.spans.push({
               inAt: openIn.at,
               outAt: p.at,
+              shownInAt: shownAt(openIn),
+              shownOutAt: shownAt(p),
               grossMs: gross,
               workedMs: worked,
               autoMealMs: auto,

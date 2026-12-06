@@ -409,4 +409,7 @@ export const timecards: Record<string, string> = {
     "Los códigos de pago aún no están configurados en el servidor. Pide a tu administrador que aplique la actualización de códigos de pago.",
   "Set by a preset holiday": "Puesto por un día festivo",
   "Holiday: {name}": "Festivo: {name}",
+  "Actual worked {time}": "Trabajado real {time}",
+  "Rounded to the half hour": "Redondeado a la media hora",
+  "Punch times shown as recorded. Hours count clock-in and clock-out rounded to the half hour; actual hours worked: {hours}.": "Los registros se muestran tal como se hicieron. Las horas cuentan la entrada y la salida redondeadas a la media hora; horas realmente trabajadas: {hours}.",
 };
