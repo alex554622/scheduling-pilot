@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { translateRuleMessage, useMyRules } from "@/lib/team-rules";
+import { useAppRules } from "@/lib/app-rules";
 import { readBreak } from "@/lib/timecard-totals";
 import { useLateness } from "@/lib/use-lateness";
 import { usePayRulesFor } from "@/lib/use-pay-rules";
@@ -41,6 +42,7 @@ import {
   Settings as SettingsIcon,
   Coffee,
   Play,
+  ClipboardList,
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/timeclock")({
@@ -245,6 +247,27 @@ function TimeclockPage() {
   const workLocations = workLocationsQ.data ?? [];
   // Before clocking in: "" leaves it to the schedule and the map.
   const [pickedLocation, setPickedLocation] = useState("");
+
+  // Company rules → "Ask for an assignment at clock-in": the person picks one
+  // before clocking in, and it goes on that day of their timecard as a note
+  // (set_punch_assignment, 20261226120000_clock_in_assignments.sql).
+  const askAssignment = useAppRules().ask_assignment_at_clock_in;
+  const assignmentsQ = useQuery({
+    queryKey: ["clock-assignments", company?.id],
+    enabled: !!company?.id && askAssignment,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("clock_assignments")
+        .select("id, name")
+        .eq("company_id", company!.id)
+        .order("sort_order")
+        .order("name");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const assignments = assignmentsQ.data ?? [];
+  const [pickedAssignment, setPickedAssignment] = useState("");
 
   const punchesLoading = recentQ.isPending && recentQ.fetchStatus !== "idle";
   const lastPunch = recentQ.data?.[0];
@@ -516,6 +539,9 @@ function TimeclockPage() {
   const punchMut = useMutation({
     mutationFn: async () => {
       if (waitingForGps) throw new Error(translate("Waiting for GPS location…"));
+      if (askAssignment && nextKind === "in" && !pickedAssignment) {
+        throw new Error(translate("Pick your assignment before you clock in."));
+      }
       const before = lastPunch?.id ?? null;
       let data: { id: string; kind: string } | null;
       try {
@@ -543,10 +569,21 @@ function TimeclockPage() {
         });
         if (locErr) throw locErr;
       }
-      return data;
+      // The clock-in has gone through by now, so a failure here is reported
+      // without undoing it.
+      let assignmentError: string | null = null;
+      if (data?.kind === "in" && askAssignment && pickedAssignment) {
+        const { error: asgErr } = await supabase.rpc("set_punch_assignment", {
+          _punch: data.id,
+          _assignment: pickedAssignment,
+        });
+        if (asgErr) assignmentError = asgErr.message;
+      }
+      return { ...data, assignmentError };
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       setPickedLocation("");
+      setPickedAssignment("");
       if (gpsOffUnderFence) {
         setFlash({
           kind: "warn",
@@ -563,6 +600,14 @@ function TimeclockPage() {
         setFlash({
           kind: "ok",
           msg: nextKind === "in" ? t("Clocked in successfully.") : t("Clocked out successfully."),
+        });
+      }
+      if (result?.assignmentError) {
+        setFlash({
+          kind: "warn",
+          msg: t("Clocked in, but your assignment wasn't saved: {reason}. Tell your admin which one it was.", {
+            reason: result.assignmentError,
+          }),
         });
       }
       qc.invalidateQueries({ queryKey: ["my-punches-recent"] });
@@ -970,10 +1015,44 @@ function TimeclockPage() {
               </div>
             )}
 
+            {askAssignment && status === "off" && (
+              <div className="mb-4">
+                <label
+                  htmlFor="clock-assignment"
+                  className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                >
+                  <ClipboardList className="h-3.5 w-3.5" />
+                  {t("What is your assignment today?")}
+                </label>
+                <select
+                  id="clock-assignment"
+                  value={pickedAssignment}
+                  onChange={(e) => {
+                    setFlash(null);
+                    setPickedAssignment(e.target.value);
+                  }}
+                  className="h-11 w-full rounded-md border border-border bg-background px-3 text-sm"
+                >
+                  <option value="">{t("Pick an assignment…")}</option>
+                  {assignments.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+                {!assignmentsQ.isLoading && assignments.length === 0 && (
+                  <p className="mt-1.5 text-xs text-warning-foreground">
+                    {t("Your company hasn't added any assignments yet. Ask an admin to add them in Company rules.")}
+                  </p>
+                )}
+              </div>
+            )}
+
             <Button
               size="lg"
               className="w-full"
               disabled={
+                (askAssignment && nextKind === "in" && !pickedAssignment) ||
                 punchesLoading ||
                 waitingForGps ||
                 locationMissing ||

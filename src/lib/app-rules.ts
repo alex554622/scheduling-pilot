@@ -87,6 +87,12 @@ export type AppRules = {
   require_gps: boolean;
   /** Whether the shared clock-in tablet takes this person's code. */
   allow_kiosk: boolean;
+  /**
+   * Ask for an assignment at clock-in: the person picks one of the company's
+   * assignments (clock_assignments), and it goes on that day of their
+   * timecard as a note.
+   */
+  ask_assignment_at_clock_in: boolean;
   /** An admin or supervisor changing someone's punches must give a reason. */
   require_edit_note: boolean;
   /** Minutes taken off a long enough shift as an unpaid meal break. 0 = off. */
@@ -146,7 +152,14 @@ export const RULE_GROUPS: { id: string; label: string; keys: (keyof AppRules)[] 
   {
     id: "clock_in",
     label: "Clock-in location, GPS, shared clock-in and limits",
-    keys: ["require_geofence", "require_gps", "allow_kiosk", "early_clock_in_minutes", "auto_clockout_hours"],
+    keys: [
+      "require_geofence",
+      "require_gps",
+      "allow_kiosk",
+      "early_clock_in_minutes",
+      "auto_clockout_hours",
+      "ask_assignment_at_clock_in",
+    ],
   },
   {
     id: "breaks",
@@ -215,6 +228,7 @@ export const DEFAULT_APP_RULES: AppRules = {
   early_clock_in_minutes: null,
   require_gps: false,
   allow_kiosk: true,
+  ask_assignment_at_clock_in: false,
   require_edit_note: false,
   auto_meal_minutes: 0,
   auto_meal_after_hours: 6,
