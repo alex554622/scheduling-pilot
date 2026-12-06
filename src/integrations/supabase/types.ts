@@ -2109,6 +2109,14 @@ export type Database = {
       }
       manager_remove_absence: { Args: { _request: string }; Returns: undefined }
       delete_requests: { Args: { _type: string; _ids: string[] }; Returns: number }
+      edit_time_off: {
+        Args: { _request: string; _start: string; _end: string; _kind: string; _note: string | null; _status: string }
+        Returns: number
+      }
+      edit_trade: {
+        Args: { _trade: string; _status: string }
+        Returns: Database["public"]["Tables"]["shift_trades"]["Row"]
+      }
       cancel_time_off: { Args: { _request: string }; Returns: undefined }
       claim_super_admin: { Args: never; Returns: boolean }
       dismiss_break_reminder: { Args: { _user: string; _kind: string; _stretch_start: string }; Returns: undefined }

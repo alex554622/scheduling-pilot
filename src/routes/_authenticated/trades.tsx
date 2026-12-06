@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
-import { RefreshCw, Plus, Loader2, Check, X, ArrowRight, Trash2 } from "lucide-react";
+import { RefreshCw, Plus, Loader2, Check, X, ArrowRight, Trash2, Pencil } from "lucide-react";
 import { localeTag, useT } from "@/lib/i18n";
 import {
   ApprovalTrail, DecisionDialog, adminCanApprove, awaitsMe, useRequestApprovals, waitingSupervisors,
@@ -65,6 +65,8 @@ function TradesPage() {
   const approvalsQ = useRequestApprovals("shift_trade", companyId);
   const approvalsOf = (id: string) => approvalsQ.data?.get(id);
   const [deciding, setDeciding] = useState<{ trade: Trade; approve: boolean } | null>(null);
+  // The trade the edit window is open for.
+  const [editing, setEditing] = useState<Trade | null>(null);
 
   const tradesQ = useQuery({
     queryKey: ["trades", companyId],
@@ -199,6 +201,10 @@ function TradesPage() {
       scope.manages(tr.from_employee_id) ||
       scope.manages(tr.to_employee_id));
   const clearable = trades.filter(canDelete);
+  // Any trade, whatever its answer: an admin, or a supervisor of either person.
+  // The database (edit_trade) checks the same and keeps Approve for admins.
+  const canEdit = (tr: Trade) =>
+    canAdminister || scope.manages(tr.from_employee_id) || scope.manages(tr.to_employee_id);
   const myShifts = (shiftsQ.data ?? []).filter((s) => s.employee_id === user?.id && s.published);
 
   return (
@@ -322,6 +328,11 @@ function TradesPage() {
                   {isFrom && (t.status === "pending_employee" || inChain) && (
                     <Button size="sm" variant="ghost" disabled={busy} onClick={() => cancelMut.mutate(t.id)}>{tx("Cancel")}</Button>
                   )}
+                  {canEdit(t) && (
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(t)}>
+                      <Pencil className="h-4 w-4" /> {tx("Edit")}
+                    </Button>
+                  )}
                   {canDelete(t) && (
                     <DeleteRowButton
                       disabled={busy}
@@ -373,6 +384,22 @@ function TradesPage() {
 
       {removal.dialog}
 
+      <EditTradeDialog
+        trade={editing}
+        label={
+          editing
+            ? `${nameOf.get(editing.from_employee_id) ?? tx("Member")} → ${nameOf.get(editing.to_employee_id) ?? tx("Member")}`
+            : ""
+        }
+        canApprove={canAdminister}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          setNotice(tx("Trade updated."));
+          refreshAll();
+        }}
+      />
+
       <ProposeTradeDialog
         open={open}
         onClose={() => setOpen(false)}
@@ -408,6 +435,86 @@ function TradeBadge({ status, stage }: { status: string; stage: Trade["approval_
   };
   const [cls, label] = map[status] ?? ["bg-muted text-muted-foreground", status];
   return <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${cls}`}>{t(label)}</span>;
+}
+
+/** Words for the statuses an edit can set; the rest are shown by TradeBadge. */
+const EDIT_STATUS_WORD: Record<string, string> = { approved: "Approved", denied: "Denied", cancelled: "Cancelled" };
+
+/**
+ * Change a trade's answer, whatever it is now. Goes through edit_trade, which
+ * swaps the shifts when it becomes approved and swaps them back when an
+ * approved one is denied or cancelled (20261223120000_edit_answered_requests.sql).
+ */
+function EditTradeDialog({ trade, label, canApprove, onClose, onSaved }: {
+  trade: Trade | null; label: string; canApprove: boolean;
+  onClose: () => void; onSaved: () => void;
+}) {
+  const t = useT("time");
+  const [status, setStatus] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [forId, setForId] = useState<string | null>(null);
+  // Start from the trade's own answer each time the window opens on one.
+  if (trade && trade.id !== forId) {
+    setForId(trade.id);
+    setStatus(EDIT_STATUS_WORD[trade.status] ? trade.status : "");
+    setErr(null);
+  }
+  if (!trade && forId) setForId(null);
+
+  const statuses = Object.keys(EDIT_STATUS_WORD).filter(
+    (st) => st !== "approved" || canApprove || trade?.status === "approved",
+  );
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!trade || !status) throw new Error(t("Pick a status"));
+      const { error } = await supabase.rpc("edit_trade", { _trade: trade.id, _status: status });
+      if (error) throw error;
+    },
+    onSuccess: onSaved,
+    onError: (e: unknown) => setErr(errorMessage(e)),
+  });
+
+  return (
+    <Dialog open={!!trade} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("Edit trade")}</DialogTitle>
+          <DialogDescription>{label}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="ets">{t("Status")}</Label>
+            <select id="ets" value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm">
+              {!status && <option value="">{t("Select a status…")}</option>}
+              {statuses.map((st) => (<option key={st} value={st}>{t(EDIT_STATUS_WORD[st])}</option>))}
+            </select>
+          </div>
+          {trade && status === "approved" && trade.status !== "approved" && (
+            <p className="rounded-md bg-warning/20 px-3 py-2 text-xs text-warning-foreground">
+              {t("Saving swaps the shifts now.")}
+            </p>
+          )}
+          {trade && trade.status === "approved" && status && status !== "approved" && (
+            <p className="rounded-md bg-warning/20 px-3 py-2 text-xs text-warning-foreground">
+              {t("Saving swaps the shifts back for any that haven't ended yet.")}
+            </p>
+          )}
+          {err && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>{t("Cancel")}</Button>
+          <Button
+            type="button"
+            onClick={() => { setErr(null); save.mutate(); }}
+            disabled={save.isPending || !status || status === trade?.status}
+          >
+            {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />} {t("Save")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function ProposeTradeDialog({ open, onClose, userId, companyId, myShifts, allShifts, teammates, onSaved }: {
