@@ -391,4 +391,5 @@ export const shell: Record<string, string> = {
   // Position rules and the automatic meal break
   "Employee position rules": "Reglas por puesto del empleado",
   "You are signed in as {name}. Anything you do is saved as them, and your visit is logged.": "Has entrado como {name}. Todo lo que hagas se guarda como si fuera suyo, y tu visita queda registrada.",
+  "A company with that name already exists. Pick a different name.": "Ya existe una empresa con ese nombre. Elige otro nombre.",
 };

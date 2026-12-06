@@ -179,6 +179,21 @@ function LoginPage() {
       return;
     }
 
+    // A company name can be used once. Ask before the account exists, so a
+    // taken name is fixed here rather than leaving an account with no company.
+    // If the check itself can't be made, go on: bootstrap_company refuses a
+    // taken name anyway, and the "no company" screen shows why.
+    if (signupKind === "create") {
+      const { data: free, error: nameError } = await supabase.rpc("company_name_available", {
+        _name: companyName.trim(),
+      });
+      if (!nameError && free === false) {
+        setBusy(false);
+        setError(t("A company with that name already exists. Pick a different name."));
+        return;
+      }
+    }
+
     // Record what this signup asked for BEFORE creating the account. When email
     // confirmation is off, `signUp` fires SIGNED_IN before it returns and the
     // auth provider replays the intent straight away; when it is on, the replay

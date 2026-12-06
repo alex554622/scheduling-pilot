@@ -2358,6 +2358,7 @@ export type Database = {
         }
       }
       reject_membership: { Args: { _user: string }; Returns: undefined }
+      company_name_available: { Args: { _name: string }; Returns: boolean }
       set_default_location: { Args: { _location: string }; Returns: undefined }
       set_company_location: {
         Args: { _lat: number; _lng: number; _radius: number }

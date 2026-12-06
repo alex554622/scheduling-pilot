@@ -71,6 +71,12 @@ export function JoinCompanyGate({ onSignOut }: { onSignOut: () => void }) {
     }
     setBusy(true);
     setError(null);
+    const { data: free, error: nameError } = await supabase.rpc("company_name_available", { _name: name });
+    if (!nameError && free === false) {
+      setBusy(false);
+      setError(t("A company with that name already exists. Pick a different name."));
+      return;
+    }
     // The same RPC the signup would have run. It lands the company at
     // 'pending', which is what puts it in front of a platform admin.
     const { data: companyId, error: rpcError } = await supabase.rpc("bootstrap_company", {
