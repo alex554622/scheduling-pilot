@@ -661,4 +661,13 @@ export const people: Record<string, string> = {
   "Default · clock-in worksite": "Predeterminada · lugar de entrada",
   "Make {name} the worksite people clock in at": "Hacer de {name} el lugar donde se registra la entrada",
   "Make default": "Hacer predeterminada",
+  "Ask for an assignment at clock-in": "Pedir una asignación al registrar entrada",
+  "On: people pick an assignment before they clock in, and it goes on that day of their timecard as a note.": "Activado: cada persona elige una asignación antes de registrar entrada, y queda como nota en ese día de su tarjeta de tiempo.",
+  "Assignments": "Asignaciones",
+  "What people choose from when they clock in. Changes here save right away.": "Lo que se elige al registrar entrada. Los cambios aquí se guardan al instante.",
+  "No assignments yet. Add at least one, or people won't be able to clock in.": "Aún no hay asignaciones. Agrega al menos una o nadie podrá registrar entrada.",
+  "e.g. Patrol, Front desk, Event detail": "p. ej. Patrulla, Recepción, Evento",
+  "Only an admin can change the list.": "Solo un administrador puede cambiar la lista.",
+  "Type a name for the assignment.": "Escribe un nombre para la asignación.",
+  "That assignment is already on the list.": "Esa asignación ya está en la lista.",
 };

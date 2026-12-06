@@ -571,4 +571,9 @@ export const time: Record<string, string> = {
   "Saving swaps the shifts now.": "Al guardar, los turnos se intercambian ahora.",
   "Saving swaps the shifts back for any that haven't ended yet.": "Al guardar, los turnos que aún no terminan vuelven a quien los tenía.",
   "Trade updated.": "Intercambio actualizado.",
+  "Pick your assignment before you clock in.": "Elige tu asignación antes de registrar entrada.",
+  "Clocked in, but your assignment wasn't saved: {reason}. Tell your admin which one it was.": "Entrada registrada, pero tu asignación no se guardó: {reason}. Dile a tu administrador cuál era.",
+  "What is your assignment today?": "¿Cuál es tu asignación hoy?",
+  "Pick an assignment…": "Elige una asignación…",
+  "Your company hasn't added any assignments yet. Ask an admin to add them in Company rules.": "Tu empresa aún no ha agregado asignaciones. Pide a un administrador que las agregue en Reglas de la empresa.",
 };

@@ -27,6 +27,8 @@ import {
   Lock,
   UserCheck,
   Wallet,
+  Plus,
+  X,
 } from "lucide-react";
 import { errorMessage } from "@/lib/error-message";
 import { payPeriodStart } from "@/lib/pay-period";
@@ -415,6 +417,15 @@ export function AppRulesPanel() {
                   onChange={(v) => set("allow_kiosk", v)}
                 />
               </div>
+              <ToggleRow
+                label="Ask for an assignment at clock-in"
+                description="On: people pick an assignment before they clock in, and it goes on that day of their timecard as a note."
+                checked={rules.ask_assignment_at_clock_in}
+                onChange={(v) => set("ask_assignment_at_clock_in", v)}
+              />
+              {rules.ask_assignment_at_clock_in && company && (
+                <AssignmentList companyId={company.id} canEdit={isAdmin} />
+              )}
               <Field label="Auto clock-out after (hours, 0 = off)">
                 <Input
                   type="number"
@@ -941,6 +952,127 @@ function ModeChoice({
       </div>
       <div className="mt-0.5 text-xs text-muted-foreground">{t(detail)}</div>
     </button>
+  );
+}
+
+/**
+ * The assignments people pick from at clock-in. Saved as soon as they are
+ * added or removed; the Save button is for the rules above. Removing one
+ * leaves the notes already written with it.
+ */
+function AssignmentList({ companyId, canEdit }: { companyId: string; canEdit: boolean }) {
+  const t = useT("people");
+  const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+
+  const listQ = useQuery({
+    queryKey: ["clock-assignments", companyId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("clock_assignments")
+        .select("id, name, sort_order")
+        .eq("company_id", companyId)
+        .order("sort_order")
+        .order("name");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const list = listQ.data ?? [];
+
+  const add = useMutation({
+    mutationFn: async () => {
+      const clean = name.trim();
+      if (!clean) throw new Error(t("Type a name for the assignment."));
+      const { error } = await supabase.from("clock_assignments").insert({
+        company_id: companyId,
+        name: clean,
+        sort_order: list.length,
+      });
+      if (error) {
+        if (error.code === "23505") throw new Error(t("That assignment is already on the list."));
+        throw error;
+      }
+    },
+    onMutate: () => setErr(null),
+    onSuccess: () => {
+      setName("");
+      qc.invalidateQueries({ queryKey: ["clock-assignments", companyId] });
+    },
+    onError: (e: unknown) => setErr(errorMessage(e)),
+  });
+
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("clock_assignments").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onMutate: () => setErr(null),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["clock-assignments", companyId] }),
+    onError: (e: unknown) => setErr(errorMessage(e)),
+  });
+
+  return (
+    <div className="space-y-3 rounded-md border border-border bg-secondary/20 p-3">
+      <div>
+        <div className="text-sm font-medium text-foreground">{t("Assignments")}</div>
+        <div className="text-xs text-muted-foreground">
+          {t("What people choose from when they clock in. Changes here save right away.")}
+        </div>
+      </div>
+      {listQ.isLoading ? (
+        <p className="text-xs text-muted-foreground">{t("Loading…")}</p>
+      ) : list.length === 0 ? (
+        <p className="rounded-md bg-warning/20 px-3 py-2 text-xs text-warning-foreground">
+          {t("No assignments yet. Add at least one, or people won't be able to clock in.")}
+        </p>
+      ) : (
+        <ul className="flex flex-wrap gap-2">
+          {list.map((a) => (
+            <li
+              key={a.id}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-card py-1 pl-3 pr-1 text-sm text-foreground"
+            >
+              {a.name}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => remove.mutate(a.id)}
+                  disabled={remove.isPending}
+                  aria-label={t("Remove {name}", { name: a.name })}
+                  className="grid h-6 w-6 place-items-center rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canEdit ? (
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add.mutate();
+          }}
+        >
+          <Input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t("e.g. Patrol, Front desk, Event detail")}
+            maxLength={80}
+          />
+          <Button type="submit" variant="outline" disabled={add.isPending}>
+            <Plus className="h-4 w-4" /> {t("Add")}
+          </Button>
+        </form>
+      ) : (
+        <p className="text-xs text-muted-foreground">{t("Only an admin can change the list.")}</p>
+      )}
+      {err && <p className="text-xs text-destructive">{err}</p>}
+    </div>
   );
 }
 
