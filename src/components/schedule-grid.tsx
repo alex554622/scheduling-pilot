@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { ClipboardPaste, Plus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ClipboardPaste, Maximize2, Minimize2, Plus } from "lucide-react";
 import { compareByLastName } from "@/lib/names";
 import { useT, useLocaleTag } from "@/lib/i18n";
 import { sheetLegend, sheetTime, shortName } from "@/lib/sheet-format";
@@ -152,6 +152,23 @@ export function ScheduleGrid({
   const today = new Date();
   // Two weeks across: shorter headings and narrower days.
   const wide = days.length > 7;
+  // Full screen: the sheet covers the whole window, page and menu hidden
+  // behind it, until Exit full screen or Esc puts it back in the page.
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      // Esc inside an open dialog closes the dialog, not the sheet.
+      if (e.key === "Escape" && !document.querySelector("[role=dialog]")) setFull(false);
+    };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [full]);
 
   const { rows, legend, sections } = useMemo(() => {
     const inWeek = shifts.filter(
@@ -212,7 +229,13 @@ export function ScheduleGrid({
   }, [shifts, days, nameOf, selfId, showDrafts, timeOff, groups, people, t]);
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-white/60 shadow-[0_10px_40px_-12px_rgba(15,23,42,0.35)] dark:border-white/10">
+    <div
+      className={
+        full
+          ? "fixed inset-0 z-40 overflow-hidden bg-background"
+          : "relative overflow-hidden rounded-2xl border border-white/60 shadow-[0_10px_40px_-12px_rgba(15,23,42,0.35)] dark:border-white/10"
+      }
+    >
       {/* What the glass is frosting: two soft pools of the brand colours. */}
       <div
         aria-hidden
@@ -223,7 +246,7 @@ export function ScheduleGrid({
         }}
       />
 
-      <div className="relative bg-white/55 backdrop-blur-xl dark:bg-slate-950/45">
+      <div className={`relative bg-white/55 backdrop-blur-xl dark:bg-slate-950/45${full ? " flex h-full flex-col" : ""}`}>
         {/* The sheet's own heading: the week on the left, the company on the right. */}
         <div className="flex flex-wrap items-end justify-between gap-2 px-4 pb-3 pt-4 sm:px-5">
           <div>
@@ -232,7 +255,18 @@ export function ScheduleGrid({
             </p>
             <p className="text-lg font-semibold text-slate-900 dark:text-white">{rangeLabel}</p>
           </div>
-          <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{companyName}</p>
+          <div className="flex items-center gap-3">
+            <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{companyName}</p>
+            <button
+              type="button"
+              onClick={() => setFull((f) => !f)}
+              title={full ? t("Exit full screen") : t("Full screen")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300/70 bg-white/70 px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:bg-white dark:border-white/15 dark:bg-slate-900/60 dark:text-slate-200 dark:hover:bg-slate-900"
+            >
+              {full ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{full ? t("Exit full screen") : t("Full screen")}</span>
+            </button>
+          </div>
         </div>
 
         {isLoading || rows.length === 0 ? (
@@ -243,7 +277,7 @@ export function ScheduleGrid({
           // Scrolls both ways inside its own frame, so the day headings stay
           // on top while you scroll down and the names stay on the left while
           // you scroll across — on a phone or tablet as on a desk.
-          <div className="max-h-[calc(100dvh-9rem)] overflow-auto overscroll-contain">
+          <div className={full ? "min-h-0 flex-1 overflow-auto overscroll-contain" : "max-h-[calc(100dvh-9rem)] overflow-auto overscroll-contain"}>
             <table
               className="w-full border-separate border-spacing-0 text-left"
               style={{ minWidth: `${(wide ? 120 : 150) + days.length * (wide ? 92 : 102)}px` }}
