@@ -641,7 +641,7 @@ export const people: Record<string, string> = {
   "Name the holiday first.": "Ponle nombre al día festivo primero.",
   "That day is already a holiday for them.": "Ese día ya es festivo para ellos.",
   "Pay periods": "Periodos de pago",
-  "Admins and supervisors can change these. Timecards build their weekly and bi-weekly cards from them.": "Los administradores y supervisores pueden cambiar esto. Las tarjetas de tiempo arman sus periodos semanales y quincenales con estos datos.",
+  "Admins and supervisors can change these. The schedule and the timecards both follow them: each week starts on this day, and the schedule's 2-week view shows the bi-weekly pay period.": "Los administradores y supervisores pueden cambiar esto. El horario y las tarjetas de tiempo los siguen: cada semana empieza en este día, y la vista de 2 semanas del horario muestra el periodo de pago quincenal.",
   "Week 1 of a bi-weekly period": "Semana 1 de un periodo quincenal",
   "Any day in a week 1": "Cualquier día de una semana 1",
   "Pick any day in a week that is week 1; every other week after (and before) it is week 1 too.": "Elige cualquier día de una semana que sea semana 1; cada dos semanas después (y antes) también es semana 1.",

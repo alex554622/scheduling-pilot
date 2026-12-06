@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { useManagedScope } from "@/lib/supervisor-scope";
 import { useMemberRules } from "@/lib/team-rules";
+import { useAppRules } from "@/lib/app-rules";
 import { Button } from "@/components/ui/button";
 import { useT, useLocaleTag } from "@/lib/i18n";
 import { BarChart3, Download, Clock, Users, CalendarOff, AlertTriangle } from "lucide-react";
@@ -26,8 +27,9 @@ interface ShiftRow {
 interface MemberRow { id: string; full_name: string; position: string | null }
 interface TimeOffRow { id: string; employee_id: string; start_date: string; end_date: string; kind: string; status: string }
 
-function startOfWeek(d: Date) {
-  const x = new Date(d); const dow = (x.getDay() + 6) % 7;
+/** The company's week-start day on or before `d` (Company rules → Pay periods). */
+function startOfWeek(d: Date, weekStartDay: number) {
+  const x = new Date(d); const dow = (x.getDay() - weekStartDay + 7) % 7;
   x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - dow); return x;
 }
 function addDays(d: Date, n: number) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
@@ -36,13 +38,13 @@ function isoDate(d: Date) { return d.toISOString().slice(0, 10); }
 
 type RangeKey = "this_week" | "last_week" | "last_30" | "this_month";
 
-function rangeFor(key: RangeKey): { start: Date; end: Date; label: string } {
+function rangeFor(key: RangeKey, weekStartDay: number): { start: Date; end: Date; label: string } {
   const now = new Date();
   if (key === "this_week") {
-    const start = startOfWeek(now); return { start, end: addDays(start, 7), label: "This week" };
+    const start = startOfWeek(now, weekStartDay); return { start, end: addDays(start, 7), label: "This week" };
   }
   if (key === "last_week") {
-    const start = addDays(startOfWeek(now), -7); return { start, end: addDays(start, 7), label: "Last week" };
+    const start = addDays(startOfWeek(now, weekStartDay), -7); return { start, end: addDays(start, 7), label: "Last week" };
   }
   if (key === "this_month") {
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -81,7 +83,8 @@ function ReportsPage() {
   }, [loading, primaryRole, canView, navigate]);
 
   const [rangeKey, setRangeKey] = useState<RangeKey>("this_week");
-  const range = useMemo(() => rangeFor(rangeKey), [rangeKey]);
+  const { week_start_day: weekStartDay } = useAppRules();
+  const range = useMemo(() => rangeFor(rangeKey, weekStartDay), [rangeKey, weekStartDay]);
   // Each person's weekly overtime threshold (their team's, else the company's),
   // stretched to the length of the range.
   const { rulesFor } = useMemberRules();
@@ -246,7 +249,7 @@ function ReportsPage() {
         <div className="flex flex-wrap items-center gap-2">
           {(["this_week", "last_week", "this_month", "last_30"] as RangeKey[]).map((k) => (
             <Button key={k} size="sm" variant={rangeKey === k ? "default" : "outline"} onClick={() => setRangeKey(k)}>
-              {t(rangeFor(k).label)}
+              {t(rangeFor(k, weekStartDay).label)}
             </Button>
           ))}
         </div>

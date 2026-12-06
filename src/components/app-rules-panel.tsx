@@ -856,7 +856,7 @@ function PayPeriodSection({
         <h3 className="font-semibold text-foreground">{t("Pay periods")}</h3>
       </div>
       <p className="mb-4 text-sm text-muted-foreground">
-        {t("Admins and supervisors can change these. Timecards build their weekly and bi-weekly cards from them.")}
+        {t("Admins and supervisors can change these. The schedule and the timecards both follow them: each week starts on this day, and the schedule's 2-week view shows the bi-weekly pay period.")}
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Week starts on">

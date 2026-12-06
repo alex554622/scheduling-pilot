@@ -63,6 +63,8 @@ import {
 import { EraseSelectionBar } from "@/components/erase-days";
 import { useScheduleSelection, type ScheduleSelection } from "@/lib/day-selection";
 import { toDayString } from "@/lib/day-string";
+import { useAppRules } from "@/lib/app-rules";
+import { payPeriodStart, weekStartOf } from "@/lib/pay-period";
 import { useT, useLocaleTag, localeTag, translate } from "@/lib/i18n";
 import { errorMessage } from "@/lib/error-message";
 
@@ -72,8 +74,16 @@ export const Route = createFileRoute("/_authenticated/schedule")({
 
 /* ----------------------------- Helpers ----------------------------- */
 
-/** Mon-first, matching startOfWeek below and the grid header. */
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** Sunday first, as Date.getDay() counts them. */
+const SUN_FIRST = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** The week's day names, starting on the company's week-start day (0 = Sunday). */
+function weekdayLabels(weekStartDay: number): string[] {
+  return Array.from({ length: 7 }, (_, i) => SUN_FIRST[(weekStartDay + i) % 7]);
+}
+/** Days from the start of its week: 0 on the week-start day, 6 on the last. */
+function dayInWeek(d: Date, weekStartDay: number): number {
+  return (d.getDay() - weekStartDay + 7) % 7;
+}
 
 /**
  * Same wall-clock time, `days` calendar days away. setDate keeps the hour
@@ -85,13 +95,12 @@ function addCalendarDays(t: Date, days: number): Date {
   return d;
 }
 
-// Show the current week (Mon–Sun) anchored to today.
-function startOfWeek(d: Date): Date {
-  const x = new Date(d);
-  const dow = (x.getDay() + 6) % 7; // 0 = Monday
-  x.setHours(0, 0, 0, 0);
-  x.setDate(x.getDate() - dow);
-  return x;
+/**
+ * Local midnight on the company's week-start day on or before `d`
+ * (Company rules → Pay periods; 0 = Sunday, 1 = Monday).
+ */
+function startOfWeek(d: Date, weekStartDay: number): Date {
+  return weekStartOf(d, weekStartDay);
 }
 function addDays(d: Date, n: number): Date {
   const x = new Date(d);
@@ -402,6 +411,9 @@ function endOfMonth(d: Date): Date {
 
 function CompanyDashboard({ role }: { role: AppRole }) {
   const t = useT("schedule");
+  // The company's week-start day and bi-weekly week 1 (Company rules → Pay
+  // periods), the same ones the timecards use.
+  const { week_start_day: weekStartDay, pay_period_week1: week1 } = useAppRules();
   const { profile, company, user } = useAuth();
   // "Keep the office off the floor's screens" — the company's own rule about
   // which colleagues an employee is shown. It applies to the posted roster
@@ -454,7 +466,9 @@ function CompanyDashboard({ role }: { role: AppRole }) {
       return { rangeStart: d, rangeEnd: addDays(d, 1), days: [d] };
     }
     if (effectiveView === "twoweek") {
-      const s = startOfWeek(anchor);
+      // The bi-weekly pay period holding the anchor, so the two weeks on
+      // screen are the two weeks on the timecards.
+      const s = payPeriodStart(anchor, weekStartDay, true, week1);
       const ds = Array.from({ length: 14 }, (_, i) => addDays(s, i));
       return { rangeStart: s, rangeEnd: addDays(s, 14), days: ds };
     }
@@ -465,10 +479,10 @@ function CompanyDashboard({ role }: { role: AppRole }) {
       for (let d = new Date(s); d < e; d = addDays(d, 1)) ds.push(new Date(d));
       return { rangeStart: s, rangeEnd: e, days: ds };
     }
-    const s = startOfWeek(anchor);
+    const s = startOfWeek(anchor, weekStartDay);
     const ds = Array.from({ length: 7 }, (_, i) => addDays(s, i));
     return { rangeStart: s, rangeEnd: addDays(s, 7), days: ds };
-  }, [effectiveView, anchor]);
+  }, [effectiveView, anchor, weekStartDay, week1]);
 
   // The roster and the teams it is divided into belong to the builder, which is
   // an admin screen. An employee gets `EmployeeView` — fetching the company's
@@ -583,7 +597,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
    * Drafts never leave the builder, so the database is asked for published rows
    * rather than a week being filtered down in the browser.
    */
-  const postedFrom = useMemo(() => startOfWeek(new Date()), []);
+  const postedFrom = useMemo(() => startOfWeek(new Date(), weekStartDay), [weekStartDay]);
   const postedTo = useMemo(() => addDays(postedFrom, POSTED_WEEKS_AHEAD * 7), [postedFrom]);
 
   const postedQ = useQuery({
@@ -812,7 +826,9 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         isLoading={
           shiftsQ.isLoading || postedQ.isLoading || staff.isLoading || rosterQ.isLoading
         }
-        isThisWeek={startOfWeek(anchor).getTime() === startOfWeek(new Date()).getTime()}
+        isThisWeek={
+          startOfWeek(anchor, weekStartDay).getTime() === startOfWeek(new Date(), weekStartDay).getTime()
+        }
         onWeek={(dir) => setAnchor((a) => (dir === 0 ? new Date() : addDays(a, dir * 7)))}
         companyName={company.name}
         departmentPicker={departmentPicker}
@@ -953,6 +969,9 @@ function EmployeeView({
   onWeek: (dir: -1 | 0 | 1) => void;
 }) {
   const t = useT("schedule");
+  // The company's week-start day and bi-weekly week 1 (Company rules → Pay
+  // periods), the same ones the timecards use.
+  const { week_start_day: weekStartDay, pay_period_week1: week1 } = useAppRules();
   const tag = useLocaleTag();
   const totalMin = shifts.reduce(
     (s, sh) => s + (new Date(sh.ends_at).getTime() - new Date(sh.starts_at).getTime()) / 60000,
@@ -967,7 +986,7 @@ function EmployeeView({
     const byWeek = new Map<number, Map<string, ShiftRow[]>>();
     for (const s of posted) {
       const start = new Date(s.starts_at);
-      const weekKey = startOfWeek(start).getTime();
+      const weekKey = startOfWeek(start, weekStartDay).getTime();
       const dayKey = start.toDateString();
       let week = byWeek.get(weekKey);
       if (!week) byWeek.set(weekKey, (week = new Map()));
@@ -983,9 +1002,9 @@ function EmployeeView({
           .map(([key, rows]) => ({ day: new Date(key), rows }))
           .sort((a, b) => a.day.getTime() - b.day.getTime()),
       }));
-  }, [posted]);
+  }, [posted, weekStartDay]);
 
-  const thisWeekStart = startOfWeek(new Date()).getTime();
+  const thisWeekStart = startOfWeek(new Date(), weekStartDay).getTime();
   // Every week is open. Somebody checking when they work next should not have
   // to guess which heading is hiding it.
   const [collapsedWeeks, setCollapsedWeeks] = useState<Set<number>>(new Set());
@@ -1238,6 +1257,9 @@ function ScheduleBuilder(props: BuilderProps) {
     readOnlyReason,
   } = props;
   const t = useT("schedule");
+  // The company's week-start day and bi-weekly week 1 (Company rules → Pay
+  // periods), the same ones the timecards use.
+  const { week_start_day: weekStartDay, pay_period_week1: week1 } = useAppRules();
   const tag = useLocaleTag();
   const qc = useQueryClient();
   const [edit, setEdit] = useState<EditTarget | null>(null);
@@ -1572,7 +1594,7 @@ function ScheduleBuilder(props: BuilderProps) {
           {canEdit && (
             // The week the builder is on, whatever the view: on a day or a
             // month it is the week holding the date the arrows are pointing at.
-            <CopyLastWeekButton companyId={companyId} weekStart={startOfWeek(anchor)} />
+            <CopyLastWeekButton companyId={companyId} weekStart={startOfWeek(anchor, weekStartDay)} />
           )}
           {canEdit && (
             <ScheduleCopyPaste
@@ -1707,9 +1729,13 @@ function ScheduleBuilder(props: BuilderProps) {
           companyName={companyName}
           rangeLabel={rangeLabel}
           eyebrow={
-            days[0].toDateString() === startOfWeek(new Date()).toDateString()
-              ? "This week"
-              : "Week of"
+            view === "twoweek"
+              ? days[0].toDateString() === payPeriodStart(new Date(), weekStartDay, true, week1).toDateString()
+                ? "This pay period"
+                : "Pay period of"
+              : days[0].toDateString() === startOfWeek(new Date(), weekStartDay).toDateString()
+                ? "This week"
+                : "Week of"
           }
           showDrafts
           people={members.map((m) => m.id)}
@@ -1936,10 +1962,13 @@ function MonthView({
   members,
 }: BuilderProps & { onEdit: (t: EditTarget) => void }) {
   const t = useT("schedule");
+  // The company's week-start day and bi-weekly week 1 (Company rules → Pay
+  // periods), the same ones the timecards use.
+  const { week_start_day: weekStartDay, pay_period_week1: week1 } = useAppRules();
   const monthStart = startOfMonth(anchor);
   const monthEnd = endOfMonth(anchor);
-  const leading = (monthStart.getDay() + 6) % 7;
-  const trailing = (7 - ((monthEnd.getDay() + 6) % 7)) % 7;
+  const leading = dayInWeek(monthStart, weekStartDay);
+  const trailing = (7 - dayInWeek(monthEnd, weekStartDay)) % 7;
   const calStart = addDays(monthStart, -leading);
   const monthLen = Math.round((monthEnd.getTime() - monthStart.getTime()) / 86400000);
   const totalDays = leading + monthLen + trailing;
@@ -1964,7 +1993,7 @@ function MonthView({
   return (
     <div className="rounded-xl border border-border bg-card shadow-[var(--shadow-card)]">
       <div className="grid grid-cols-7 border-b border-border bg-secondary/40 text-center text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+        {weekdayLabels(weekStartDay).map((d) => (
           <div key={d} className="px-1 py-2">
             {t(d)}
           </div>
@@ -2106,6 +2135,9 @@ function ShiftEditorForm({
   onCopy: (s: ShiftRow) => void;
 }) {
   const t = useT("schedule");
+  // The company's week-start day and bi-weekly week 1 (Company rules → Pay
+  // periods), the same ones the timecards use.
+  const { week_start_day: weekStartDay, pay_period_week1: week1 } = useAppRules();
   const qc = useQueryClient();
   const initialStart = target.shift
     ? new Date(target.shift.starts_at)
@@ -2160,7 +2192,7 @@ function ShiftEditorForm({
   // "Apply to": one trip through the dialog can put the same shift on several
   // days of that week. Only when adding - repeating an edit across the week
   // would mean guessing which other shifts were meant to change.
-  const clickedWeekday = (target.day.getDay() + 6) % 7;
+  const clickedWeekday = dayInWeek(target.day, weekStartDay);
   const [applyDays, setApplyDays] = useState<number[]>([clickedWeekday]);
   const repeating = !target.shift;
   // Offsets from the clicked day, ascending, so the clicked day stays first.
@@ -2354,7 +2386,7 @@ function ShiftEditorForm({
           <div className="space-y-1.5">
             <Label>{t("Apply to")}</Label>
             <div className="flex flex-wrap gap-2">
-              {WEEKDAYS.map((label, w) => {
+              {weekdayLabels(weekStartDay).map((label, w) => {
                 const on = applyDays.includes(w);
                 const isClicked = w === clickedWeekday;
                 // The day that was clicked is what this dialog is for, so it
@@ -2385,7 +2417,7 @@ function ShiftEditorForm({
                 ? t("Just {day}.", { day: fmtDayLabel(target.day) })
                 : t("Adds {n} shifts, in the week of {day}.", {
                     n: dayOffsets.length,
-                    day: fmtDayLabel(startOfWeek(target.day)),
+                    day: fmtDayLabel(startOfWeek(target.day, weekStartDay)),
                   })}
             </p>
           </div>
