@@ -88,9 +88,9 @@ export type AppRules = {
   /** Whether the shared clock-in tablet takes this person's code. */
   allow_kiosk: boolean;
   /**
-   * Ask for an assignment at clock-in: the person picks one of the company's
-   * assignments (clock_assignments), and it goes on that day of their
-   * timecard as a note.
+   * Ask for an assignment after clock-in: right after clocking in the person
+   * picks what they are working on (their position's list, else the company's),
+   * and the timecard shows it on that day with the hours.
    */
   ask_assignment_at_clock_in: boolean;
   /** An admin or supervisor changing someone's punches must give a reason. */

@@ -31,6 +31,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { errorMessage } from "@/lib/error-message";
+import { AssignmentList } from "@/components/clock-assignments";
 import { HALF_HOUR_ROUNDING, halfHourRoundingOn } from "@/lib/timecard-totals";
 
 type Row = { key: PositionRuleKey; label: string; detail?: string };
@@ -52,6 +53,12 @@ const CLOCK_BOOLS: Row[] = [
     label: "Allow the shared clock-in",
     detail:
       "Off: the shared clock-in tablet turns this position away; they clock in from their own phone.",
+  },
+  {
+    key: "ask_assignment_at_clock_in",
+    label: "Ask for an assignment after clock-in",
+    detail:
+      "On: right after clocking in, people in this position pick what they are working on, and their timecard shows it with the hours.",
   },
 ];
 
@@ -377,6 +384,9 @@ export function PositionRulesPanel() {
             </p>
           </div>
           {CLOCK_BOOLS.map(boolRow)}
+          {company && positionId && (draft.ask_assignment_at_clock_in ?? companyRules.ask_assignment_at_clock_in) && (
+            <AssignmentList companyId={company.id} positionId={positionId} canEdit />
+          )}
         </div>
       </section>
 

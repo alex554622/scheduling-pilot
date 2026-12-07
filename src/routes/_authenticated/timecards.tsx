@@ -27,6 +27,7 @@ import {
   CalendarClock,
   Coffee,
   CalendarX,
+  ClipboardList,
   Clock,
   Download,
   ExternalLink,
@@ -130,6 +131,8 @@ type Punch = {
   longitude: number | null;
   /** Where the stretch was worked; the clock-in's is the one that counts. */
   location_id: string | null;
+  /** On a clock-in: the assignment picked after clocking in. */
+  assignment?: string | null;
 };
 
 /** Punch kinds as a manager reads them in the location log. */
@@ -548,7 +551,7 @@ function TimecardsPage() {
       const { data, error } = await supabase
         .from("time_punches")
         .select(
-          "id, user_id, kind, at, distance_m, within_geofence, break_minutes, latitude, longitude, location_id",
+          "id, user_id, kind, at, distance_m, within_geofence, break_minutes, latitude, longitude, location_id, assignment",
         )
         .eq("user_id", targetUserId!)
         .gte("at", fetchFrom)
@@ -1736,6 +1739,27 @@ function TimecardsPage() {
     return p.autoMealMs > 0 ? t("Auto meal break {time}", { time: fmtHours(p.autoMealMs) }) : null;
   }
 
+  /**
+   * "Assignment: Patrol · 6h 00m": what the shift was worked on (picked after
+   * clocking in) and the hours it came to. Null when none was picked.
+   */
+  function assignmentText(p: {
+    in: Punch;
+    out?: Punch;
+    unpaidBreakMs: number;
+    autoMealMs: number;
+  }): string | null {
+    const name = p.in.assignment?.trim();
+    if (!name) return null;
+    if (!p.out) return t("Assignment: {name} (still clocked in)", { name });
+    const ms =
+      new Date(p.out.at).getTime() -
+      new Date(p.in.at).getTime() -
+      p.unpaidBreakMs -
+      p.autoMealMs;
+    return t("Assignment: {name} · {hours}", { name, hours: fmtHours(Math.max(0, ms)) });
+  }
+
   function buildTimecardPdfData() {
     const HOUR = 3_600_000;
     const dec = (ms: number) => (ms / HOUR).toFixed(2);
@@ -1797,6 +1821,7 @@ function TimecardsPage() {
         notes: [
           i === 0 ? dayCodeText(r.date) : null,
           i === 0 && off ? absenceLabel(off) : null,
+          assignmentText(p),
           mealNote(p),
           ...(i === 0 ? (commentsByDay.get(toDayString(r.date)) ?? []).map(quoted) : []),
           // Location is not repeated per shift: the card's foot totals it.
@@ -1943,6 +1968,7 @@ function TimecardsPage() {
       // The day's pay type leads the line, then the supervisor's comments.
       comments: [
         ...(dayCodeText(r.date) ? [dayCodeText(r.date)!] : []),
+        ...r.pairs.map(assignmentText).filter((x): x is string => !!x),
         ...(commentsByDay.get(toDayString(r.date)) ?? []).map(quoted),
       ],
       emptyNote: r.pairs.length === 0 ? noPunchNote(r.date) : null,
@@ -2856,6 +2882,18 @@ function TimecardsPage() {
                             )}
                         </div>
                       ))}
+                      {r.pairs.map((p) => {
+                        const text = assignmentText(p);
+                        return text ? (
+                          <p
+                            key={`assignment-${p.in.id}`}
+                            className="flex items-start gap-1.5 text-xs text-muted-foreground"
+                          >
+                            <ClipboardList className="mt-0.5 h-3 w-3 shrink-0 text-primary" />
+                            <span className="font-medium text-foreground">{text}</span>
+                          </p>
+                        ) : null;
+                      })}
                       {(commentsByDay.get(toDayString(r.date)) ?? []).map((n) => (
                         <p
                           key={n.id}

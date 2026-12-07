@@ -4,7 +4,6 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { translateRuleMessage, useMyRules } from "@/lib/team-rules";
-import { useAppRules } from "@/lib/app-rules";
 import { readBreak } from "@/lib/timecard-totals";
 import { useLateness } from "@/lib/use-lateness";
 import { usePayRulesFor } from "@/lib/use-pay-rules";
@@ -102,6 +101,8 @@ type Punch = {
   break_minutes: number | null;
   /** Where the stretch is being worked; the clock-in's is the one that counts. */
   location_id: string | null;
+  /** On a clock-in: what they said they are working on (clock_assignments). */
+  assignment?: string | null;
 };
 
 const PUNCH_LABEL: Record<PunchKind, string> = {
@@ -210,7 +211,7 @@ function TimeclockPage() {
       const { data, error } = await supabase
         .from("time_punches")
         .select(
-          "id, kind, at, latitude, longitude, distance_m, within_geofence, break_minutes, location_id",
+          "id, kind, at, latitude, longitude, distance_m, within_geofence, break_minutes, location_id, assignment",
         )
         .eq("user_id", user!.id)
         // Only what has happened: a clock-out a manager set for later keeps
@@ -248,26 +249,45 @@ function TimeclockPage() {
   // Before clocking in: "" leaves it to the schedule and the map.
   const [pickedLocation, setPickedLocation] = useState("");
 
-  // Company rules → "Ask for an assignment at clock-in": the person picks one
-  // before clocking in, and it goes on that day of their timecard as a note
-  // (set_punch_assignment, 20261226120000_clock_in_assignments.sql).
-  const askAssignment = useAppRules().ask_assignment_at_clock_in;
+  // "Ask for an assignment after clock-in" (Company rules, or the person's
+  // position): right after clocking in they pick what they are working on.
+  // It is kept on the clock-in, and the timecard shows it on that day with the
+  // hours (20261227120000_assignments_after_clock_in.sql).
+  const askAssignment = !!rules.ask_assignment_at_clock_in;
   const assignmentsQ = useQuery({
-    queryKey: ["clock-assignments", company?.id],
+    queryKey: ["my-assignments", company?.id, user?.id],
     enabled: !!company?.id && askAssignment,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("clock_assignments")
-        .select("id, name")
-        .eq("company_id", company!.id)
-        .order("sort_order")
-        .order("name");
+      const { data, error } = await supabase.rpc("my_assignments");
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []).map((a) => ({ id: a.id, name: a.name }));
     },
   });
   const assignments = assignmentsQ.data ?? [];
-  const [pickedAssignment, setPickedAssignment] = useState("");
+  const [assignmentChoice, setAssignmentChoice] = useState("");
+  // The "what are you working on?" window, opened right after a clock-in.
+  const [askOpen, setAskOpen] = useState(false);
+  const [changingAssignment, setChangingAssignment] = useState(false);
+  const assignMut = useMutation({
+    mutationFn: async ({ punch, assignment }: { punch: string; assignment: string }) => {
+      if (!assignment) throw new Error(translate("Pick your assignment."));
+      const { error } = await supabase.rpc("set_punch_assignment", {
+        _punch: punch,
+        _assignment: assignment,
+      });
+      if (error) throw error;
+      return assignments.find((a) => a.id === assignment)?.name ?? "";
+    },
+    onSuccess: (name) => {
+      setAskOpen(false);
+      setChangingAssignment(false);
+      setAssignmentChoice("");
+      setFlash({ kind: "ok", msg: translate("Working on {name}.", { name }) });
+      qc.invalidateQueries({ queryKey: ["my-punches-recent"] });
+      qc.invalidateQueries({ queryKey: ["timecards"] });
+    },
+    onError: (e: Error) => setFlash({ kind: "err", msg: e.message }),
+  });
 
   const punchesLoading = recentQ.isPending && recentQ.fetchStatus !== "idle";
   const lastPunch = recentQ.data?.[0];
@@ -539,9 +559,6 @@ function TimeclockPage() {
   const punchMut = useMutation({
     mutationFn: async () => {
       if (waitingForGps) throw new Error(translate("Waiting for GPS location…"));
-      if (askAssignment && nextKind === "in" && !pickedAssignment) {
-        throw new Error(translate("Pick your assignment before you clock in."));
-      }
       const before = lastPunch?.id ?? null;
       let data: { id: string; kind: string } | null;
       try {
@@ -569,21 +586,10 @@ function TimeclockPage() {
         });
         if (locErr) throw locErr;
       }
-      // The clock-in has gone through by now, so a failure here is reported
-      // without undoing it.
-      let assignmentError: string | null = null;
-      if (data?.kind === "in" && askAssignment && pickedAssignment) {
-        const { error: asgErr } = await supabase.rpc("set_punch_assignment", {
-          _punch: data.id,
-          _assignment: pickedAssignment,
-        });
-        if (asgErr) assignmentError = asgErr.message;
-      }
-      return { ...data, assignmentError };
+      return data;
     },
     onSuccess: (result) => {
       setPickedLocation("");
-      setPickedAssignment("");
       if (gpsOffUnderFence) {
         setFlash({
           kind: "warn",
@@ -602,13 +608,10 @@ function TimeclockPage() {
           msg: nextKind === "in" ? t("Clocked in successfully.") : t("Clocked out successfully."),
         });
       }
-      if (result?.assignmentError) {
-        setFlash({
-          kind: "warn",
-          msg: t("Clocked in, but your assignment wasn't saved: {reason}. Tell your admin which one it was.", {
-            reason: result.assignmentError,
-          }),
-        });
+      // Clocked in: ask what they are working on.
+      if (result?.kind === "in" && askAssignment) {
+        setAssignmentChoice("");
+        setAskOpen(true);
       }
       qc.invalidateQueries({ queryKey: ["my-punches-recent"] });
       qc.invalidateQueries({ queryKey: ["today-punches"] });
@@ -1015,35 +1018,35 @@ function TimeclockPage() {
               </div>
             )}
 
-            {askAssignment && status === "off" && (
-              <div className="mb-4">
-                <label
-                  htmlFor="clock-assignment"
-                  className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
-                >
-                  <ClipboardList className="h-3.5 w-3.5" />
-                  {t("What is your assignment today?")}
-                </label>
-                <select
-                  id="clock-assignment"
-                  value={pickedAssignment}
-                  onChange={(e) => {
-                    setFlash(null);
-                    setPickedAssignment(e.target.value);
-                  }}
-                  className="h-11 w-full rounded-md border border-border bg-background px-3 text-sm"
-                >
-                  <option value="">{t("Pick an assignment…")}</option>
-                  {assignments.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-                {!assignmentsQ.isLoading && assignments.length === 0 && (
-                  <p className="mt-1.5 text-xs text-warning-foreground">
-                    {t("Your company hasn't added any assignments yet. Ask an admin to add them in Company rules.")}
-                  </p>
+            {askAssignment && openIn && (
+              <div
+                className={`mb-4 rounded-lg border p-3 ${
+                  openIn.assignment && !changingAssignment
+                    ? "border-border bg-muted/30"
+                    : "border-amber-300 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10"
+                }`}
+              >
+                {openIn.assignment && !changingAssignment ? (
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span className="flex items-center gap-1.5 text-foreground">
+                      <ClipboardList className="h-4 w-4 text-primary" />
+                      {t("Working on: {name}", { name: openIn.assignment })}
+                    </span>
+                    <Button size="sm" variant="ghost" onClick={() => setChangingAssignment(true)}>
+                      {t("Change")}
+                    </Button>
+                  </div>
+                ) : (
+                  <AssignmentPicker
+                    label={t("What assignment are you working on?")}
+                    assignments={assignments}
+                    loading={assignmentsQ.isLoading}
+                    value={assignmentChoice}
+                    onChange={setAssignmentChoice}
+                    busy={assignMut.isPending}
+                    onSave={() => assignMut.mutate({ punch: openIn.id, assignment: assignmentChoice })}
+                    onCancel={openIn.assignment ? () => setChangingAssignment(false) : undefined}
+                  />
                 )}
               </div>
             )}
@@ -1052,7 +1055,6 @@ function TimeclockPage() {
               size="lg"
               className="w-full"
               disabled={
-                (askAssignment && nextKind === "in" && !pickedAssignment) ||
                 punchesLoading ||
                 waitingForGps ||
                 locationMissing ||
@@ -1293,6 +1295,31 @@ function TimeclockPage() {
         </div>
       </div>
 
+      <AlertDialog open={askOpen && !!openIn && !openIn.assignment} onOpenChange={setAskOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("You're clocked in")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("Pick the assignment you're working on. It shows on today's timecard with your hours.")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {openIn && (
+            <AssignmentPicker
+              label={t("What assignment are you working on?")}
+              assignments={assignments}
+              loading={assignmentsQ.isLoading}
+              value={assignmentChoice}
+              onChange={setAssignmentChoice}
+              busy={assignMut.isPending}
+              onSave={() => assignMut.mutate({ punch: openIn.id, assignment: assignmentChoice })}
+            />
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("Later")}</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AlertDialog open={confirmNoGps} onOpenChange={setConfirmNoGps}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -1348,4 +1375,64 @@ function haversineM(lat1: number, lon1: number, lat2: number, lon2: number) {
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+/** The assignment dropdown and its Save button, on the card and in the window. */
+function AssignmentPicker({
+  label,
+  assignments,
+  loading,
+  value,
+  onChange,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  assignments: { id: string; name: string }[];
+  loading: boolean;
+  value: string;
+  onChange: (v: string) => void;
+  busy: boolean;
+  onSave: () => void;
+  onCancel?: () => void;
+}) {
+  const t = useT("time");
+  return (
+    <div className="space-y-2">
+      <label htmlFor="clock-assignment" className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+        <ClipboardList className="h-4 w-4 text-primary" />
+        {label}
+      </label>
+      <div className="flex gap-2">
+        <select
+          id="clock-assignment"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-11 min-w-0 flex-1 rounded-md border border-border bg-background px-3 text-sm"
+        >
+          <option value="">{t("Pick an assignment…")}</option>
+          {assignments.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+        <Button type="button" className="h-11" disabled={!value || busy} onClick={onSave}>
+          {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+          {t("Save")}
+        </Button>
+        {onCancel && (
+          <Button type="button" variant="ghost" className="h-11" onClick={onCancel}>
+            {t("Cancel")}
+          </Button>
+        )}
+      </div>
+      {!loading && assignments.length === 0 && (
+        <p className="text-xs text-warning-foreground">
+          {t("No assignments have been added yet. Ask an admin to add them in Company rules.")}
+        </p>
+      )}
+    </div>
+  );
 }

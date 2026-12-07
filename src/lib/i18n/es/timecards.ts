@@ -416,5 +416,7 @@ export const timecards: Record<string, string> = {
   "Remove": "Quitar",
   "Actual worked {time}": "Trabajado real {time}",
   "Rounded to the half hour": "Redondeado a la media hora",
+  "Assignment: {name} · {hours}": "Asignación: {name} · {hours}",
+  "Assignment: {name} (still clocked in)": "Asignación: {name} (aún con entrada registrada)",
   "Punch times shown as recorded. Hours count clock-in and clock-out rounded to the half hour; actual hours worked: {hours}.": "Los registros se muestran tal como se hicieron. Las horas cuentan la entrada y la salida redondeadas a la media hora; horas realmente trabajadas: {hours}.",
 };
