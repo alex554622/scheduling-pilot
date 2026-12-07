@@ -201,7 +201,16 @@ type DayCode = {
   hours: number | null;
   /** Put there by a preset holiday rather than picked: the holiday's name. */
   holiday?: string;
+  /**
+   * A second code paid on top, always hours off the clock: worked 4 hours of
+   * Holiday Worked and paid another 4 of Holiday. Both set or both null.
+   */
+  extra_code?: string | null;
+  extra_hours?: number | null;
 };
+
+/** A day's second code and its hours, or null to take it off. */
+type ExtraCode = { code: string; hours: number } | null;
 
 /** What goes in the Notes section at the foot of the card (not a day comment). */
 type PeriodNoteKind = "note" | "ot_slip" | "pay_code";
@@ -679,22 +688,32 @@ function TimecardsPage() {
     enabled: !!targetUserId,
     retry: false,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("timecard_day_codes" as never)
-        .select("id, day, pay_code, hours")
-        .eq("user_id", targetUserId!)
-        .gte("day", periodFirstDay)
-        .lte("day", periodLastDay);
+      const read = (cols: string) =>
+        supabase
+          .from("timecard_day_codes" as never)
+          .select(cols)
+          .eq("user_id", targetUserId!)
+          .gte("day", periodFirstDay)
+          .lte("day", periodLastDay);
+      let extrasMissing = false;
+      let { data, error } = await read("id, day, pay_code, hours, extra_code, extra_hours");
+      // Second codes need 20261227120000_timecard_day_second_code.sql; before
+      // it, read the one code a day as before.
+      if (error && /extra_code|extra_hours/i.test(error.message)) {
+        extrasMissing = true;
+        ({ data, error } = await read("id, day, pay_code, hours"));
+      }
       if (error) {
         if (/timecard_day_codes|schema cache/i.test(error.message)) return null;
         throw error;
       }
-      return (data ?? []) as unknown as DayCode[];
+      return { rows: (data ?? []) as unknown as DayCode[], extrasMissing };
     },
   });
   const dayCodesMissing = dayCodesQ.data === null;
+  const extraCodesMissing = !!dayCodesQ.data?.extrasMissing;
   const storedDayCodes = useMemo(
-    () => new Map((dayCodesQ.data ?? []).map((c) => [c.day, c])),
+    () => new Map((dayCodesQ.data?.rows ?? []).map((c) => [c.day, c])),
     [dayCodesQ.data],
   );
 
@@ -729,9 +748,18 @@ function TimecardsPage() {
     return m;
   }, [holidayShiftsQ.data, cardHolidays]);
   const [dayCodeErr, setDayCodeErr] = useState<string | null>(null);
-  /** Pick, change or clear a day's pay type; `hours` only for a day with no punches. */
+  /**
+   * Pick, change or clear a day's pay type; `hours` only for a day with no
+   * punches. `extra` sets or clears the day's second code; left out, it stays
+   * as it is. Clearing the main code clears the day, second code and all.
+   */
   const setDayCode = useMutation({
-    mutationFn: async (v: { day: string; code: string | null; hours?: number | null }) => {
+    mutationFn: async (v: {
+      day: string;
+      code: string | null;
+      hours?: number | null;
+      extra?: ExtraCode;
+    }) => {
       if (!targetUserId || !cardCompanyId) throw new Error(t("Pick an employee first."));
       const table = supabase.from("timecard_day_codes" as never);
       if (!v.code) {
@@ -746,6 +774,10 @@ function TimecardsPage() {
           day: v.day,
           pay_code: v.code,
           hours: v.hours ?? null,
+          ...(v.extra !== undefined && {
+            extra_code: v.extra?.code ?? null,
+            extra_hours: v.extra?.hours ?? null,
+          }),
           set_by: user?.id ?? null,
           updated_at: new Date().toISOString(),
         } as never,
@@ -1573,11 +1605,12 @@ function TimecardsPage() {
    * pay type, plus any pay-code notes filed before codes went on the day.
    */
   const codeTotals = useMemo(() => {
-    const fromDays = [...dayCodes.values()].map((c) => ({
-      kind: "pay_code",
-      pay_code: c.pay_code,
-      hours: dayCodeHours(c),
-    }));
+    const fromDays = [...dayCodes.values()].flatMap((c) => [
+      { kind: "pay_code", pay_code: c.pay_code, hours: dayCodeHours(c) },
+      ...(c.extra_code && c.extra_hours != null
+        ? [{ kind: "pay_code", pay_code: c.extra_code, hours: Number(c.extra_hours) }]
+        : []),
+    ]);
     return payCodeTotals([...fromDays, ...notes]).filter((c) => c.hours > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dayCodes, notes, workedByDay]);
@@ -1588,8 +1621,11 @@ function TimecardsPage() {
    */
   const codedOffMs = useMemo(() => {
     let ms = 0;
-    for (const c of dayCodes.values())
+    for (const c of dayCodes.values()) {
       if (c.hours != null && !((workedByDay.get(c.day) ?? 0) > 0)) ms += Number(c.hours) * 3_600_000;
+      // A second code is always paid on top of whatever was worked.
+      if (c.extra_code && c.extra_hours != null) ms += Number(c.extra_hours) * 3_600_000;
+    }
     for (const n of notes)
       if (
         n.kind === "pay_code" &&
@@ -1606,7 +1642,11 @@ function TimecardsPage() {
   const dayCodeText = (day: Date): string | null => {
     const c = dayCodes.get(toDayString(day));
     if (!c) return null;
-    return c.hours != null ? `${c.pay_code} ${Number(c.hours).toFixed(2)} ${t("hrs")}` : c.pay_code;
+    const main =
+      c.hours != null ? `${c.pay_code} ${Number(c.hours).toFixed(2)} ${t("hrs")}` : c.pay_code;
+    return c.extra_code && c.extra_hours != null
+      ? `${main} + ${c.extra_code} ${Number(c.extra_hours).toFixed(2)} ${t("hrs")}`
+      : main;
   };
   /** Hours under the plain overtime code: reported as Overtime, not on their own line. */
   const overtimeCodedMs = codeTotals
@@ -2669,10 +2709,31 @@ function TimecardsPage() {
                         worked={r.totalMs > 0}
                         lists={payCodes.lists}
                         canEdit={canEditCard && !dayCodesMissing}
+                        canExtra={!extraCodesMissing}
+                        suggestExtraHours={
+                          cardHolidays.has(toDayString(r.date))
+                            ? Math.max(
+                                0,
+                                (holidayScheduledHours.get(toDayString(r.date)) ?? 0) -
+                                  r.totalMs / 3_600_000,
+                              )
+                            : 0
+                        }
                         busy={setDayCode.isPending}
                         onChange={(code, hours) =>
                           setDayCode.mutate({ day: toDayString(r.date), code, hours })
                         }
+                        onExtraChange={(extra) => {
+                          const c = dayCodes.get(toDayString(r.date));
+                          if (!c) return;
+                          // A holiday's code isn't saved until now; it goes in with the second code.
+                          setDayCode.mutate({
+                            day: toDayString(r.date),
+                            code: c.pay_code,
+                            hours: c.hours ?? null,
+                            extra,
+                          });
+                        }}
                       />
                     </div>
                     <div className="space-y-1">
@@ -2825,6 +2886,12 @@ function TimecardsPage() {
                         ) : (
                           <DaySplit row={r} rules={cardRules} />
                         ))}
+                      {detailed && dayCodes.get(toDayString(r.date))?.extra_code && (
+                        <div className="mt-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                          + {dayCodes.get(toDayString(r.date))!.extra_code}{" "}
+                          {fmtHours(Number(dayCodes.get(toDayString(r.date))!.extra_hours ?? 0) * 3_600_000)}
+                        </div>
+                      )}
                       {(r.unpaidBreakMs > 0 || r.paidBreakMs > 0) && (
                         <div className="text-[10px] font-normal text-muted-foreground">
                           {r.unpaidBreakMs > 0 && (
@@ -3614,8 +3681,11 @@ function DayPayType({
   worked,
   lists,
   canEdit,
+  canExtra,
+  suggestExtraHours,
   busy,
   onChange,
+  onExtraChange,
 }: {
   day: string;
   dateLabel: string;
@@ -3624,8 +3694,13 @@ function DayPayType({
   worked: boolean;
   lists: PayCodeLists;
   canEdit: boolean;
+  /** False before the second-code migration: the "+ 2nd code" option is hidden. */
+  canExtra: boolean;
+  /** Hours to start a new second code with (a holiday's scheduled hours not worked); 0 for none. */
+  suggestExtraHours: number;
   busy: boolean;
   onChange: (code: string | null, hours: number | null) => void;
+  onExtraChange: (extra: ExtraCode) => void;
 }) {
   const t = useT("timecards");
   const saved = code?.hours != null ? Number(code.hours).toFixed(2) : "";
@@ -3646,6 +3721,11 @@ function DayPayType({
           {code.pay_code}
           {!worked && code.hours != null && ` · ${saved} ${t("hrs")}`}
         </span>
+        {code.extra_code && code.extra_hours != null && (
+          <span className="inline-block rounded bg-blue-100 px-1.5 py-0.5 text-[11px] font-medium text-blue-800 dark:bg-blue-500/15 dark:text-blue-200">
+            + {code.extra_code} · {Number(code.extra_hours).toFixed(2)} {t("hrs")}
+          </span>
+        )}
       </div>
     );
   }
@@ -3716,6 +3796,160 @@ function DayPayType({
           {t("hrs")}
         </label>
       )}
+      {code && canExtra && (
+        <SecondPayCode
+          day={day}
+          dateLabel={dateLabel}
+          code={code}
+          lists={lists}
+          suggestHours={suggestExtraHours}
+          busy={busy}
+          onChange={onExtraChange}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A day's second pay code: hours paid on top of the day's own code and not
+ * worked — 4 hours of Holiday Worked plus 4 of Holiday. Starts on Holiday with
+ * the holiday's unworked scheduled hours when there are any.
+ */
+function SecondPayCode({
+  day,
+  dateLabel,
+  code,
+  lists,
+  suggestHours,
+  busy,
+  onChange,
+}: {
+  day: string;
+  dateLabel: string;
+  code: DayCode;
+  lists: PayCodeLists;
+  suggestHours: number;
+  busy: boolean;
+  onChange: (extra: ExtraCode) => void;
+}) {
+  const t = useT("timecards");
+  const has = !!code.extra_code && code.extra_hours != null;
+  const known = [...lists.time_off, ...lists.pay_category];
+  const startCode = known.includes(HOLIDAY_OFF_CODE) ? HOLIDAY_OFF_CODE : (known[0] ?? "");
+  const savedCode = code.extra_code ?? "";
+  const savedHours = code.extra_hours != null ? Number(code.extra_hours).toFixed(2) : "";
+  const [adding, setAdding] = useState(false);
+  const [pick, setPick] = useState(savedCode);
+  const [hours, setHours] = useState(savedHours);
+  useEffect(() => {
+    setPick(savedCode);
+    setHours(savedHours);
+    setAdding(false);
+  }, [savedCode, savedHours, day]);
+
+  const typed = () => {
+    const n = Number(hours);
+    return hours.trim() && n > 0 && n <= 24 ? Math.round(n * 100) / 100 : null;
+  };
+
+  if (!has && !adding) {
+    return (
+      <button
+        type="button"
+        className="h-7 rounded border border-dashed border-border px-1.5 text-[11px] text-muted-foreground hover:border-blue-300 hover:text-blue-700 disabled:opacity-50 dark:hover:text-blue-300"
+        disabled={busy}
+        onClick={() => {
+          setPick(startCode);
+          setHours(suggestHours > 0 ? (Math.round(suggestHours * 100) / 100).toFixed(2) : "");
+          setAdding(true);
+        }}
+      >
+        + {t("2nd code")}
+      </button>
+    );
+  }
+
+  /** Save what's picked once there are hours; a new one waits for "Add". */
+  const commit = (nextCode: string, n: number | null) => {
+    if (!nextCode || n == null) return;
+    if (nextCode === savedCode && n.toFixed(2) === savedHours) return;
+    onChange({ code: nextCode, hours: n });
+  };
+
+  return (
+    <div className="flex w-full flex-wrap items-center gap-1">
+      <span className="text-[11px] text-muted-foreground">+</span>
+      <select
+        className="h-7 max-w-[9rem] truncate rounded border border-blue-300 bg-blue-50 px-1 text-xs font-medium text-blue-800 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-200"
+        value={pick}
+        disabled={busy}
+        onChange={(e) => {
+          setPick(e.target.value);
+          if (has) commit(e.target.value, typed());
+        }}
+        aria-label={t("Second pay type for {date}", { date: dateLabel })}
+      >
+        {lists.time_off.length > 0 && (
+          <optgroup label={t("Time off")}>
+            {lists.time_off.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {lists.pay_category.length > 0 && (
+          <optgroup label={t("Pay categories")}>
+            {lists.pay_category.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {pick && !known.includes(pick) && <option value={pick}>{pick}</option>}
+      </select>
+      <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+        <Input
+          type="number"
+          inputMode="decimal"
+          min="0.25"
+          max="24"
+          step="0.25"
+          placeholder="4"
+          className={`h-7 w-16 px-1 text-xs ${hours.trim() ? "" : "border-amber-400"}`}
+          value={hours}
+          disabled={busy}
+          onChange={(e) => setHours(e.target.value)}
+          onBlur={() => {
+            if (has) commit(pick, typed());
+          }}
+          aria-label={t("Hours for {code} on {date}", { code: pick, date: dateLabel })}
+        />
+        {t("hrs")}
+      </label>
+      {!has && (
+        <Button
+          type="button"
+          size="sm"
+          className="h-7 px-2 text-xs"
+          disabled={busy || !pick || typed() == null}
+          onClick={() => commit(pick, typed())}
+        >
+          {t("Add")}
+        </Button>
+      )}
+      <button
+        type="button"
+        className="h-7 rounded px-1 text-[11px] text-muted-foreground hover:text-destructive disabled:opacity-50"
+        disabled={busy}
+        onClick={() => (has ? onChange(null) : setAdding(false))}
+        aria-label={t("Remove second pay type for {date}", { date: dateLabel })}
+        title={t("Remove")}
+      >
+        ✕
+      </button>
     </div>
   );
 }
