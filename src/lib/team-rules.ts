@@ -50,6 +50,8 @@ export type PositionRules = Partial<{
   schedule_overtime: boolean;
   /** Time outside the schedule shorter than this stays regular. */
   schedule_ot_threshold_minutes: number;
+  /** Ask what they are working on right after clock-in (clock_assignments). */
+  ask_assignment_at_clock_in: boolean;
 }>;
 
 export type PositionRuleKey = keyof PositionRules;

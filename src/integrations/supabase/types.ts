@@ -360,9 +360,9 @@ export type Database = {
         Relationships: []
       }
       clock_assignments: {
-        Row: { company_id: string; created_at: string; id: string; name: string; sort_order: number }
-        Insert: { company_id: string; created_at?: string; id?: string; name: string; sort_order?: number }
-        Update: { company_id?: string; created_at?: string; id?: string; name?: string; sort_order?: number }
+        Row: { company_id: string; created_at: string; id: string; name: string; position_id: string | null; sort_order: number }
+        Insert: { company_id: string; created_at?: string; id?: string; name: string; position_id?: string | null; sort_order?: number }
+        Update: { company_id?: string; created_at?: string; id?: string; name?: string; position_id?: string | null; sort_order?: number }
         Relationships: []
       }
       companies: {
@@ -2366,6 +2366,10 @@ export type Database = {
       }
       reject_membership: { Args: { _user: string }; Returns: undefined }
       company_name_available: { Args: { _name: string }; Returns: boolean }
+      my_assignments: {
+        Args: never
+        Returns: { company_id: string; created_at: string; id: string; name: string; position_id: string | null; sort_order: number }[]
+      }
       set_punch_assignment: { Args: { _punch: string; _assignment: string }; Returns: undefined }
       set_default_location: { Args: { _location: string }; Returns: undefined }
       set_company_location: {
