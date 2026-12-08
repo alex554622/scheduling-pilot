@@ -5,6 +5,7 @@ import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth, ROLE_LABEL, type AppRole } from "@/lib/auth";
+import { CompanyPlanAdmin } from "@/components/company-plan-admin";
 import { useT, translate, localeTag, type TFunction } from "@/lib/i18n";
 import { ago, downloadCsv, slug } from "@/lib/admin-export";
 import { CompanyBillingSection } from "@/components/company-billing";
@@ -1520,6 +1521,8 @@ function BillingTab({ company }: { company: CompanyRow }) {
           </p>
         )}
       </Section>
+
+      <CompanyPlanAdmin companyId={company.id} />
 
       <CompanyBillingSection
         target={{

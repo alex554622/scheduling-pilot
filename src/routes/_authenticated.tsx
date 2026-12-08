@@ -157,7 +157,7 @@ const NAV: NavItem[] = [
     roles: ["super_admin", "company_admin"],
     needs: "audit_log",
   },
-  { to: "/billing", label: "Billing", icon: CreditCard, roles: ["super_admin", "company_admin"] },
+  { to: "/billing", label: "Subscription & Storage", icon: CreditCard, roles: ["super_admin", "company_admin"] },
   {
     to: "/settings",
     label: "Settings",

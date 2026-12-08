@@ -1,11 +1,11 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import {
-  Calendar, CheckCircle2, Banknote, CreditCard, Sparkles, Clock, ScanFace,
+  Calendar, CheckCircle2, Sparkles, Clock, ScanFace,
   FileText, MessageSquare, CalendarOff, KeyRound,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { planBullets, seatLine } from "@/lib/capabilities";
+import { PricingSection } from "@/components/pricing-section";
 import { APP_NAME } from "@/components/brand";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { DashboardPreview, Decorations } from "@/components/showcase";
@@ -93,36 +93,11 @@ const CLOCK_POINTS = [
   "Punches go straight to the timecard",
 ];
 
-interface Plan {
-  id: string;
-  name: string;
-  price_cents: number;
-  features: string[];
-  capabilities: unknown;
-  max_employees: number | null;
-  featured: boolean;
-  sort_order: number;
-}
-
 function Landing() {
   const [paymentsEnabled, setPaymentsEnabled] = useState(false);
   // Falls back to 30 for a visitor who can't read app_settings, so the card
   // never advertises a trial length of zero by accident.
   const [trialDays, setTrialDays] = useState(30);
-  const [plans, setPlans] = useState<Plan[]>([]);
-
-  const loadPlans = () => {
-    supabase.from("pricing_plans")
-      .select("id, name, price_cents, features, featured, sort_order, capabilities, max_employees")
-      // A public page shows only what a super admin has made visible. Plans are
-      // created and edited in Platform → Subscription plans, never here.
-      .eq("active", true)
-      .order("sort_order", { ascending: true })
-      .then(({ data }) => {
-        if (data) setPlans(data as unknown as Plan[]);
-      });
-  };
-
   useEffect(() => {
     let active = true;
     supabase.from("app_settings").select("key, value").in("key", ["payments_enabled", "trial_days"]).then(({ data }) => {
@@ -132,7 +107,6 @@ function Landing() {
       const days = Number(byKey.get("trial_days"));
       if (Number.isFinite(days)) setTrialDays(days);
     });
-    loadPlans();
     // No live subscription here: this is the public landing page, and a
     // realtime channel per visitor ties up a websocket and database work for
     // every person who merely opens the site. The setting is read on each visit.
@@ -255,79 +229,7 @@ function Landing() {
         </div>
       </section>
 
-      <section id="pricing" className="border-t border-border bg-secondary/40">
-        <div className="mx-auto max-w-6xl px-6 py-20">
-          <div className="text-center">
-            <h2 className="text-3xl font-semibold text-foreground">Simple pricing</h2>
-            <p className="mt-2 text-muted-foreground">Pay as your team grows.</p>
-            <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
-              {paymentsEnabled ? (
-                <><CreditCard className="h-3.5 w-3.5 text-primary" /> Card payments enabled</>
-              ) : (
-                <><Banknote className="h-3.5 w-3.5 text-primary" /> Currently cash / invoice billing — card payments coming soon</>
-              )}
-            </div>
-          </div>
-          {/* Plans are created and edited in Platform → Subscription plans,
-              where capabilities and seat caps live. This page only shows them. */}
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
-            {plans.map((p) => (
-              <div
-                key={p.id}
-                className={`relative rounded-xl border bg-card p-6 ${p.featured ? "border-primary shadow-[var(--shadow-elev)]" : "border-border shadow-[var(--shadow-card)]"}`}
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-semibold text-foreground">{p.name}</h3>
-                  {p.featured && <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Popular</span>}
-                </div>
-                <div className="mt-3 flex items-baseline gap-1">
-                  <span className="text-4xl font-semibold text-foreground">${(p.price_cents / 100).toFixed(0)}</span>
-                  <span className="text-sm text-muted-foreground">/month</span>
-                </div>
-                <p className="mt-1 text-sm text-muted-foreground">{seatLine(p.max_employees)}</p>
-                <ul className="mt-5 space-y-2 text-sm text-foreground">
-                  {planBullets(p.capabilities, p.features).map((feat) => (
-                    <li key={feat} className="flex items-start gap-2">
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 text-success" />
-                      {feat}
-                    </li>
-                  ))}
-                </ul>
-                {/* Every plan starts on the same free trial, so this is the real
-                    call to action — the payment button below stays secondary
-                    until Stripe is wired up. */}
-                {trialDays > 0 && (
-                  <Link
-                    to="/login"
-                    search={{ mode: "signup", kind: "create" }}
-                    className={`mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium ${p.featured ? "bg-primary text-primary-foreground hover:opacity-90" : "border border-primary/40 bg-primary-soft text-primary hover:bg-primary-soft/70"}`}
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    Try free for {trialDays} days
-                  </Link>
-                )}
-                {paymentsEnabled ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // Stripe Checkout entry point — only reachable when Super Admin
-                      // has enabled card payments. Until Stripe is wired up, route to login.
-                      window.location.href = "/login";
-                    }}
-                    className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
-                  >
-                    <CreditCard className="h-4 w-4" /> Subscribe with card
-                  </button>
-                ) : (
-                  <p className="mt-2 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-                    <Banknote className="h-3.5 w-3.5" /> Then cash or invoice billing
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <PricingSection trialDays={trialDays} paymentsEnabled={paymentsEnabled} />
 
       </main>
 

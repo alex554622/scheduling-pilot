@@ -1,4 +1,5 @@
 import { admin } from "./admin";
+import { billing } from "./billing";
 import { companies } from "./companies";
 import { people } from "./people";
 import { schedule } from "./schedule";
@@ -26,4 +27,5 @@ export const ES: Record<string, string> = {
   ...people,
   ...time,
   ...companies,
+  ...billing,
 };
