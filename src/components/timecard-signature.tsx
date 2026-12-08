@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, PenLine, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
+import { Loader2, PenLine, RotateCcw, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -205,8 +205,35 @@ function SignDialog({
 }) {
   const t = useT("timecards");
   const qc = useQueryClient();
-  const [mode, setMode] = useState<"saved" | "draw">("draw");
+  const [mode, setMode] = useState<"saved" | "draw" | "upload">("draw");
   const [drawn, setDrawn] = useState<string | null>(null);
+  const [uploaded, setUploaded] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setErr(null);
+    if (file.size > 20 * 1024 * 1024) {
+      setErr(t("That picture is too large. Please use one under 20 MB."));
+      return;
+    }
+    setReading(true);
+    try {
+      setUploaded(await extractSignature(file));
+      setKeep(true);
+    } catch (e) {
+      setUploaded(null);
+      setErr(
+        (e as Error).message === "no-ink"
+          ? t("We couldn't find a signature in that picture. Sign in dark ink on plain white paper and try again.")
+          : t("That file couldn't be opened as a picture. Try a JPG or PNG."),
+      );
+    } finally {
+      setReading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
   const [keep, setKeep] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [padKey, setPadKey] = useState(0);
@@ -237,6 +264,7 @@ function SignDialog({
     if (!open) return;
     setErr(null);
     setDrawn(null);
+    setUploaded(null);
     setPadKey((k) => k + 1);
   }, [open]);
   useEffect(() => {
@@ -248,13 +276,13 @@ function SignDialog({
 
   const sign = useMutation({
     mutationFn: async () => {
-      const image = mode === "saved" ? saved : drawn;
+      const image = mode === "saved" ? saved : mode === "upload" ? uploaded : drawn;
       if (!image) throw new Error(t("Please sign in the box first."));
       const { error } = await supabase.rpc("sign_timecard" as never, {
         _period_start: toDayString(periodStart),
         _period_end: toDayString(periodEnd),
         _image: image,
-        _save: mode === "draw" && keep,
+        _save: mode !== "saved" && keep,
       } as never);
       if (error) {
         if (/sign_timecard|schema cache/i.test(error.message)) {
@@ -290,7 +318,18 @@ function SignDialog({
 
   const fmt = (d: Date) =>
     d.toLocaleDateString(localeTag(), { month: "short", day: "numeric", year: "numeric" });
-  const ready = mode === "saved" ? !!saved : !!drawn;
+  const ready = mode === "saved" ? !!saved : mode === "upload" ? !!uploaded : !!drawn;
+  const tabs: { id: typeof mode; label: string; icon: typeof PenLine }[] = [
+    ...(saved ? [{ id: "saved" as const, label: t("Saved"), icon: ShieldCheck }] : []),
+    { id: "draw", label: t("Draw"), icon: PenLine },
+    { id: "upload", label: t("Upload"), icon: Upload },
+  ];
+  const saveBox = (
+    <label className="flex items-center gap-2 text-sm text-foreground">
+      <Checkbox checked={keep} onCheckedChange={(v) => setKeep(v === true)} />
+      {saved ? t("Replace my saved signature with this one") : t("Save this signature to use again")}
+    </label>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -302,24 +341,33 @@ function SignDialog({
           </DialogDescription>
         </DialogHeader>
 
+        <div className="flex gap-1 rounded-lg bg-secondary/60 p-1" role="tablist">
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={mode === id}
+              onClick={() => {
+                setErr(null);
+                setMode(id);
+              }}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                mode === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+            </button>
+          ))}
+        </div>
+
         {mode === "saved" && saved ? (
           <div className="space-y-2">
             <div className="flex h-40 items-center justify-center rounded-md border border-border bg-white">
               <img src={saved} alt={t("Your saved signature")} className="max-h-32 max-w-[90%] object-contain" />
             </div>
-            <div className="flex flex-wrap justify-between gap-2 text-sm">
-              <button
-                type="button"
-                className="text-primary underline-offset-2 hover:underline"
-                onClick={() => {
-                  setDrawn(null);
-                  setPadKey((k) => k + 1);
-                  setKeep(true);
-                  setMode("draw");
-                }}
-              >
-                {t("Draw a new signature")}
-              </button>
+            <div className="flex justify-end text-sm">
               <button
                 type="button"
                 className="text-muted-foreground underline-offset-2 hover:text-destructive hover:underline"
@@ -330,6 +378,57 @@ function SignDialog({
               </button>
             </div>
           </div>
+        ) : mode === "upload" ? (
+          <div className="space-y-2">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => onFile(e.target.files?.[0])}
+            />
+            {uploaded ? (
+              <div className="flex h-40 items-center justify-center rounded-md border border-border bg-white">
+                <img src={uploaded} alt={t("Your signature")} className="max-h-32 max-w-[90%] object-contain" />
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={reading}
+                onClick={() => fileRef.current?.click()}
+                className="flex h-40 w-full flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-border bg-white text-sm text-neutral-500 hover:border-primary hover:text-primary"
+              >
+                {reading ? (
+                  <>
+                    <Loader2 className="h-6 w-6 animate-spin" />
+                    {t("Reading your signature…")}
+                  </>
+                ) : (
+                  <>
+                    <Upload className="h-6 w-6" />
+                    {t("Choose a picture of your signature")}
+                  </>
+                )}
+              </button>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="text-xs text-muted-foreground">
+                {t("Sign on plain white paper in dark ink, then take a photo or scan it. The paper is removed and only your signature is kept.")}
+              </span>
+              {uploaded && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                  disabled={reading}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {t("Choose another")}
+                </button>
+              )}
+            </div>
+            {saveBox}
+          </div>
         ) : (
           <div className="space-y-2">
             <SignaturePad key={padKey} onChange={setDrawn} />
@@ -337,35 +436,19 @@ function SignDialog({
               <span className="text-xs text-muted-foreground">
                 {t("Sign with your finger, a pen, or the mouse.")}
               </span>
-              <span className="flex gap-3">
-                {saved && (
-                  <button
-                    type="button"
-                    className="text-primary underline-offset-2 hover:underline"
-                    onClick={() => setMode("saved")}
-                  >
-                    {t("Use my saved signature")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-                  onClick={() => {
-                    setDrawn(null);
-                    setPadKey((k) => k + 1);
-                  }}
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  {t("Clear")}
-                </button>
-              </span>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  setDrawn(null);
+                  setPadKey((k) => k + 1);
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t("Clear")}
+              </button>
             </div>
-            <label className="flex items-center gap-2 text-sm text-foreground">
-              <Checkbox checked={keep} onCheckedChange={(v) => setKeep(v === true)} />
-              {saved
-                ? t("Replace my saved signature with this one")
-                : t("Save this signature to use again")}
-            </label>
+            {saveBox}
           </div>
         )}
 
@@ -549,4 +632,149 @@ function drawStroke(ctx: CanvasRenderingContext2D, s: { x: number; y: number; w:
   ctx.moveTo((before.x + last.x) / 2, (before.y + last.y) / 2);
   ctx.lineTo(last.x, last.y);
   ctx.stroke();
+}
+
+/**
+ * Turns a photo or scan of a signature into the signature alone: the paper
+ * becomes transparent, the ink keeps its own colour (a blue pen stays blue)
+ * and soft edges, and the picture is cropped to the ink. Works under uneven
+ * light and shadows by comparing each pixel with the paper around it rather
+ * than with one cut-off for the whole picture. Returns a PNG data URL.
+ */
+export async function extractSignature(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) throw new Error("not-image");
+  const url = URL.createObjectURL(file);
+  let img: HTMLImageElement;
+  try {
+    img = new Image();
+    img.src = url;
+    await img.decode();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+
+  // Work at up to 1600 px on the long side: plenty of detail, quick to scan.
+  const s = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const W = Math.max(1, Math.round(img.naturalWidth * s));
+  const H = Math.max(1, Math.round(img.naturalHeight * s));
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  // A PNG with its own transparency: see-through counts as paper.
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(img, 0, 0, W, H);
+  const src = ctx.getImageData(0, 0, W, H);
+  const px = src.data;
+
+  // Brightness of every pixel, and a running-sum table to average any box fast.
+  const lum = new Float32Array(W * H);
+  const sum = new Float64Array((W + 1) * (H + 1));
+  for (let y = 0; y < H; y++) {
+    let row = 0;
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      const l = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+      lum[y * W + x] = l;
+      row += l;
+      sum[(y + 1) * (W + 1) + x + 1] = sum[y * (W + 1) + x + 1] + row;
+    }
+  }
+  const r = Math.max(8, Math.round(Math.max(W, H) / 24));
+  const localMean = (x: number, y: number) => {
+    const x0 = Math.max(0, x - r);
+    const y0 = Math.max(0, y - r);
+    const x1 = Math.min(W, x + r + 1);
+    const y1 = Math.min(H, y + r + 1);
+    const total =
+      sum[y1 * (W + 1) + x1] - sum[y0 * (W + 1) + x1] - sum[y1 * (W + 1) + x0] + sum[y0 * (W + 1) + x0];
+    return total / ((x1 - x0) * (y1 - y0));
+  };
+
+  // Ink: clearly darker than the paper around it. The alpha ramps over the
+  // last stretch so the strokes keep smooth, natural edges.
+  const alpha = new Uint8ClampedArray(W * H);
+  const START = 0.1; // 10% darker than the paper: starts to count as ink
+  const FULL = 0.3; // 30% darker: solid ink
+  let inkCount = 0;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const k = y * W + x;
+      const paper = Math.max(1, localMean(x, y));
+      const dark = (paper - lum[k]) / paper;
+      if (dark <= START) continue;
+      const a = Math.min(1, (dark - START) / (FULL - START));
+      alpha[k] = Math.round(a * 255);
+      if (a > 0.5) inkCount++;
+    }
+  }
+
+  // Drop lone specks of dust or grain: ink with almost no ink around it.
+  const clean = new Uint8ClampedArray(alpha);
+  for (let y = 1; y < H - 1; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      const k = y * W + x;
+      if (!alpha[k]) continue;
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && alpha[k + dy * W + dx] > 64) n++;
+      if (n < 2) clean[k] = 0;
+    }
+  }
+
+  // Crop to the ink, ignoring rows and columns with only a stray pixel.
+  const rows = new Uint32Array(H);
+  const cols = new Uint32Array(W);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++)
+      if (clean[y * W + x] > 64) {
+        rows[y]++;
+        cols[x]++;
+      }
+  const minRun = 2;
+  let top = rows.findIndex((n) => n >= minRun);
+  let left = cols.findIndex((n) => n >= minRun);
+  let bottom = H - 1 - [...rows].reverse().findIndex((n) => n >= minRun);
+  let right = W - 1 - [...cols].reverse().findIndex((n) => n >= minRun);
+  if (top < 0 || left < 0 || inkCount < 30) throw new Error("no-ink");
+  const pad = Math.round(Math.max(W, H) / 100) + 2;
+  top = Math.max(0, top - pad);
+  left = Math.max(0, left - pad);
+  bottom = Math.min(H - 1, bottom + pad);
+  right = Math.min(W - 1, right + pad);
+  const cw = right - left + 1;
+  const ch = bottom - top + 1;
+
+  // The ink in its own colour on a transparent background.
+  const cut = document.createElement("canvas");
+  cut.width = cw;
+  cut.height = ch;
+  const cctx = cut.getContext("2d")!;
+  const out = cctx.createImageData(cw, ch);
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const k = (y + top) * W + (x + left);
+      const a = clean[k];
+      if (!a) continue;
+      const si = k * 4;
+      const di = (y * cw + x) * 4;
+      out.data[di] = px[si];
+      out.data[di + 1] = px[si + 1];
+      out.data[di + 2] = px[si + 2];
+      out.data[di + 3] = a;
+    }
+  }
+  cctx.putImageData(out, 0, 0);
+
+  // At most 800 px wide, like a drawn signature, to keep it small to store.
+  const scale = Math.min(1, 800 / cw, 300 / ch);
+  if (scale >= 1) return cut.toDataURL("image/png");
+  const fin = document.createElement("canvas");
+  fin.width = Math.max(1, Math.round(cw * scale));
+  fin.height = Math.max(1, Math.round(ch * scale));
+  const fctx = fin.getContext("2d")!;
+  fctx.imageSmoothingQuality = "high";
+  fctx.drawImage(cut, 0, 0, fin.width, fin.height);
+  return fin.toDataURL("image/png");
 }
