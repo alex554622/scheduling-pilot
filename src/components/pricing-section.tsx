@@ -1,8 +1,17 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Banknote, CheckCircle2, CreditCard, HardDrive, Mail, Sparkles, Users } from "lucide-react";
+import {
+  Banknote,
+  CheckCircle2,
+  CreditCard,
+  HardDrive,
+  Mail,
+  Minus,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import { useT } from "@/lib/i18n";
-import { CAPABILITY_LABELS } from "@/lib/capabilities";
+import { CAPABILITY_LABELS, normalizeCapabilities } from "@/lib/capabilities";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import {
   addonPrice,
@@ -47,7 +56,7 @@ export function PricingSection({
         <div className="text-center">
           <h2 className="text-3xl font-semibold text-foreground">{t("Simple pricing")}</h2>
           <p className="mt-2 text-muted-foreground">
-            {t("Pick a plan by team size. Every plan has every feature.")}
+            {t("Pick a plan by team size and the features you need.")}
           </p>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -139,10 +148,7 @@ export function PricingSection({
                       ? t("Storage to fit")
                       : t("{gb} storage", { gb: formatGB(p.storage_gb) })}
                   </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
-                    {t("All features")}
-                  </li>
+                  <FeatureBullets capabilities={p.capabilities} />
                 </ul>
 
                 <div className="mt-auto pt-6">
@@ -175,19 +181,50 @@ export function PricingSection({
           {t("Prices are before taxes, such as IVA in Mexico, which are added to the invoice.")}
         </p>
 
-        <div className="mt-10 grid gap-6 lg:grid-cols-2">
-          <div className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
-            <h3 className="font-semibold text-foreground">{t("Every plan includes")}</h3>
-            <ul className="mt-4 grid grid-cols-1 gap-2 text-sm text-foreground sm:grid-cols-2">
-              {CAPABILITY_LABELS.map((c) => (
-                <li key={c.key} className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
-                  {t(c.label)}
-                </li>
-              ))}
-            </ul>
+        {plans.length > 0 && (
+          <div className="mt-10 overflow-x-auto rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+            <h3 className="font-semibold text-foreground">{t("Compare features")}</h3>
+            <table className="mt-4 w-full min-w-[560px] text-sm">
+              <thead>
+                <tr className="border-b border-border text-left">
+                  <th className="py-2 pr-3 font-medium text-muted-foreground">{t("Feature")}</th>
+                  {plans.map((p) => (
+                    <th key={p.id} className="px-2 py-2 text-center font-medium text-foreground">
+                      {p.name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {CAPABILITY_LABELS.map((c) => (
+                  <tr key={c.key}>
+                    <td className="py-2 pr-3 text-foreground">
+                      {t(c.label)}
+                      <span className="block text-xs text-muted-foreground">{t(c.hint)}</span>
+                    </td>
+                    {plans.map((p) => (
+                      <td key={p.id} className="px-2 py-2 text-center">
+                        {normalizeCapabilities(p.capabilities)[c.key] ? (
+                          <CheckCircle2
+                            className="mx-auto h-4 w-4 text-success"
+                            aria-label={t("Included")}
+                          />
+                        ) : (
+                          <Minus
+                            className="mx-auto h-4 w-4 text-muted-foreground/50"
+                            aria-label={t("Not included")}
+                          />
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
+        )}
 
+        <div className="mx-auto mt-6 max-w-xl">
           <div className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
             <h3 className="font-semibold text-foreground">{t("Need more storage?")}</h3>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -245,5 +282,52 @@ function Segmented<V extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * A card's feature lines: "All features", "All features except …" when only a
+ * few are left out, or the short list of what is included.
+ */
+function FeatureBullets({ capabilities }: { capabilities: unknown }) {
+  const t = useT();
+  const granted = normalizeCapabilities(capabilities);
+  const included = CAPABILITY_LABELS.filter((c) => granted[c.key]);
+  const missing = CAPABILITY_LABELS.filter((c) => !granted[c.key]);
+
+  const check = <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />;
+  if (missing.length === 0) {
+    return (
+      <li className="flex items-center gap-2">
+        {check}
+        {t("All features")}
+      </li>
+    );
+  }
+  if (missing.length <= 3) {
+    return (
+      <>
+        <li className="flex items-center gap-2">
+          {check}
+          {t("All features, except:")}
+        </li>
+        {missing.map((c) => (
+          <li key={c.key} className="flex items-center gap-2 text-muted-foreground">
+            <Minus className="h-4 w-4 shrink-0" />
+            {t(c.label)}
+          </li>
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      {included.map((c) => (
+        <li key={c.key} className="flex items-center gap-2">
+          {check}
+          {t(c.label)}
+        </li>
+      ))}
+    </>
   );
 }

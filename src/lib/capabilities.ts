@@ -18,6 +18,7 @@ export type CapabilityKey =
   | "availability"
   | "time_clock"
   | "geofence"
+  | "shared_clock_in"
   | "timecards"
   | "shift_trades"
   | "time_off"
@@ -35,6 +36,11 @@ export const CAPABILITY_LABELS: { key: CapabilityKey; label: string; hint: strin
   { key: "availability", label: "Availability", hint: "Staff set when they can work" },
   { key: "time_clock", label: "Time clock", hint: "Clock in / out and breaks" },
   { key: "geofence", label: "Geofencing", hint: "Location rules on punches" },
+  {
+    key: "shared_clock_in",
+    label: "Shared clock-in",
+    hint: "One tablet or time clock for the team, face or PIN",
+  },
   { key: "timecards", label: "Timecards", hint: "Timecards, printing and CSV export" },
   { key: "shift_trades", label: "Shift trades", hint: "Staff swap shifts" },
   { key: "time_off", label: "Time off", hint: "Time-off requests and approvals" },
