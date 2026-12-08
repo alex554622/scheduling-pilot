@@ -166,10 +166,12 @@ function PrivacyPage() {
             too. It is deleted at once.
           </li>
           <li>
-            <strong>How long it is kept.</strong> Until you or an admin remove it, or until your
-            account or the company account is deleted, whichever comes first. When someone stops
-            working for a company, that company&apos;s admins should remove their face, and we will
-            delete it on request.
+            <strong>How long it is kept.</strong> Your face template is deleted automatically at
+            the first of these: you stop working for the company (an admin removes you from it, or
+            you leave it), you or an admin remove the face, 3 years pass since it was last used to
+            clock in, or your account or the company account is deleted. Leaving the company or
+            removing the face deletes it at once; the 3-year limit is checked every hour. A face
+            scan still waiting for an admin to approve it is deleted after 30 days.
           </li>
         </ul>
         <h3>Fingerprint clock-in</h3>

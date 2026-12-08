@@ -2035,6 +2035,7 @@ export type Database = {
       submit_my_face: { Args: { _samples: Json; _consent: boolean }; Returns: undefined }
       my_face_status: { Args: never; Returns: Json }
       remove_my_face: { Args: never; Returns: undefined }
+      purge_expired_face_data: { Args: never; Returns: Json }
       reorder_kiosk_slides: { Args: { _ids: string[] }; Returns: undefined }
       kiosk_state: { Args: { _token: string; _code: string }; Returns: Json }
       kiosk_punch: {
