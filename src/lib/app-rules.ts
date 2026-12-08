@@ -95,6 +95,12 @@ export type AppRules = {
   ask_assignment_at_clock_in: boolean;
   /** An admin or supervisor changing someone's punches must give a reason. */
   require_edit_note: boolean;
+  /**
+   * Employees review and e-sign their own time card for each pay period
+   * (finger, pen or mouse), with the date and time stamped by the server. See
+   * `@/components/timecard-signature` and sign_timecard().
+   */
+  timecard_signatures: boolean;
   /** Minutes taken off a long enough shift as an unpaid meal break. 0 = off. */
   auto_meal_minutes: number;
   /** Only shifts at least this many hours long get the automatic meal break. */
@@ -149,6 +155,7 @@ export const RULE_GROUPS: { id: string; label: string; keys: (keyof AppRules)[] 
   },
   { id: "rounding", label: "Punch rounding and workday start", keys: ["punch_round_minutes", "workday_start_hour"] },
   { id: "edit_note", label: "Require a note when someone edits time", keys: ["require_edit_note"] },
+  { id: "signatures", label: "Employees e-sign their time cards", keys: ["timecard_signatures"] },
   {
     id: "clock_in",
     label: "Clock-in location, GPS, shared clock-in and limits",
@@ -230,6 +237,7 @@ export const DEFAULT_APP_RULES: AppRules = {
   allow_kiosk: true,
   ask_assignment_at_clock_in: false,
   require_edit_note: false,
+  timecard_signatures: false,
   auto_meal_minutes: 0,
   auto_meal_after_hours: 6,
   schedule_overtime: false,

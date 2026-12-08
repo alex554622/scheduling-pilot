@@ -368,10 +368,15 @@ export interface TimecardPdfData {
   absences?: { label: string; days: string }[];
   roundNote: string;
   filename: string;
+  /** The employee's e-signature on this period, printed in their signature box. */
+  employeeSignature?: { image: string; signedAt: string } | null;
 }
 
 export async function downloadTimecardPdf(data: TimecardPdfData): Promise<void> {
-  const cell = (text: string, align: "left" | "center" | "right" = "center") => ({
+  const employeeSig = data.employeeSignature
+    ? { ...data.employeeSignature, ...(await fitImage(data.employeeSignature.image, 200, 32)) }
+    : null;
+  const cell =(text: string, align: "left" | "center" | "right" = "center") => ({
     text,
     alignment: align,
     fontSize: 8.5,
@@ -675,7 +680,10 @@ export async function downloadTimecardPdf(data: TimecardPdfData): Promise<void> 
         : []),
 
       {
-        columns: [signatureLine(translate("Employee signature")), signatureLine(translate("Supervisor signature"))],
+        columns: [
+          signatureLine(translate("Employee signature"), employeeSig),
+          signatureLine(translate("Supervisor signature")),
+        ],
         columnGap: 40,
         margin: [0, 46, 0, 0],
       },
@@ -869,16 +877,40 @@ export async function downloadSchedulePdf(data: SchedulePdfData): Promise<void> 
   await createPdf(doc, `Schedule ${safeRange}.pdf`);
 }
 
-function signatureLine(role: string): Content {
+/** An image's size once scaled to fit a w × h box, read from the data URL. */
+async function fitImage(src: string, maxW: number, maxH: number): Promise<{ width: number; height: number }> {
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const s = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
+    return { width: img.naturalWidth * s, height: img.naturalHeight * s };
+  } catch {
+    return { width: maxW, height: maxH };
+  }
+}
+
+function signatureLine(
+  role: string,
+  signed?: { image: string; signedAt: string; width?: number; height?: number } | null,
+): Content {
+  // Room above the line for the signature, e-signed or signed by hand.
+  const H = 34;
+  const w = signed?.width ?? 200;
+  const h = signed?.height ?? H - 2;
   return {
     stack: [
-      {
-        canvas: [{ type: "line", x1: 0, y1: 22, x2: 237, y2: 22, lineWidth: 0.8, lineColor: INK }],
-      },
+      ...(signed
+        ? // Sits on the line, out of the flow so both boxes stay level.
+          [{ image: signed.image, width: w, height: h, relativePosition: { x: 4, y: H - h } }]
+        : []),
+      { canvas: [{ type: "line", x1: 0, y1: H, x2: 237, y2: H, lineWidth: 0.8, lineColor: INK }] },
       {
         columns: [
           { text: role.toUpperCase(), fontSize: 7, color: MUTED, characterSpacing: 0.6 },
-          { text: "DATE", fontSize: 7, color: MUTED, characterSpacing: 0.6, alignment: "right" },
+          signed
+            ? { text: signed.signedAt, fontSize: 7, color: INK, alignment: "right" }
+            : { text: "DATE", fontSize: 7, color: MUTED, characterSpacing: 0.6, alignment: "right" },
         ],
         margin: [0, 4, 0, 0],
       },

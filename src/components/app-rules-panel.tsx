@@ -352,6 +352,15 @@ export function AppRulesPanel() {
                 onChange={(v) => set("require_edit_note", v)}
               />)}
             </div>
+            <div className="mt-3">
+              {gate("signatures",
+              <ToggleRow
+                label="Employees e-sign their time cards"
+                description="Each employee can review their own time card for a pay period and sign it with a finger, a pen, or the mouse, and save the signature to use again. The date and time of signing go on the card and the printout."
+                checked={rules.timecard_signatures}
+                onChange={(v) => set("timecard_signatures", v)}
+              />)}
+            </div>
           </section>
 
           {/* Clock-in rules */}

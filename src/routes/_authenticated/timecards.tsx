@@ -52,6 +52,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PrintableTimecard, type PrintableTimecardProps } from "@/components/printable-timecard";
+import {
+  TimecardSignaturePanel,
+  formatSignedAt,
+  useTimecardSignature,
+} from "@/components/timecard-signature";
 import { TimecardDayEditor, type EditablePunch } from "@/components/timecard-day-editor";
 import { splitDay, splitPeriod, overtimeNote } from "@/lib/overtime";
 import type { EffectiveRules } from "@/lib/team-rules";
@@ -543,6 +548,16 @@ function TimecardsPage() {
         targetUserId !== user?.id &&
         scope.manages(targetUserId)));
   const showDayActions = canEditCard || canMarkAbsence;
+
+  /** The employee's e-signature on this card for this period, if they signed it. */
+  const signatureQ = useTimecardSignature(
+    viewingAll ? null : targetUserId,
+    rangeStart,
+    addDays(rangeEnd, -1),
+  );
+  const employeeSignature = signatureQ.data
+    ? { image: signatureQ.data.image, signedAt: formatSignedAt(signatureQ.data.signed_at) }
+    : null;
 
   const punchesQ = useQuery<Punch[]>({
     queryKey: ["timecards", targetUserId, rangeStart.toISOString(), rangeEnd.toISOString()],
@@ -1900,6 +1915,7 @@ function TimecardsPage() {
       absences: absenceSummary.map((a) => ({ label: a.label, days: daysText(a.days) })),
       roundNote: `${grouped.rounding ? t("Punch times shown as recorded. Hours count clock-in and clock-out rounded to the half hour; actual hours worked: {hours}.", { hours: dec(grouped.actualWorkedMs) }) : t("Punch times shown as recorded.")} ${t("Unpaid break time is deducted from hours worked; paid break time is not.")}`,
       filename: `${detailed ? "detailed-timecard" : "timecard"}-${employeeName.replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "")}-${rangeStart.toISOString().slice(0, 10)}.pdf`,
+      employeeSignature,
     };
   }
 
@@ -2005,6 +2021,7 @@ function TimecardsPage() {
     roundedActualMs: grouped.rounding ? grouped.actualWorkedMs : null,
     formatTime: (iso) => fmtTime(iso),
     formatHours: fmtHours,
+    employeeSignature,
   };
 
   return (
@@ -3136,6 +3153,16 @@ function TimecardsPage() {
                 </p>
               )}
             </div>
+
+            <TimecardSignaturePanel
+              enabled={rules.timecard_signatures}
+              userId={targetUserId}
+              isSelf={isSelf}
+              canClear={canEditCard}
+              employeeName={employeeName}
+              periodStart={rangeStart}
+              periodEnd={addDays(rangeEnd, -1)}
+            />
 
             {detailed && (
               <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
