@@ -70,16 +70,29 @@ function TermsPage() {
             keep using the service.
           </li>
           <li>
-            Plans, prices and employee limits are shown on our{" "}
+            Plans, prices, employee limits and included storage are shown on our{" "}
             <a href="/#pricing" className="text-primary underline">
               pricing section
             </a>{" "}
-            or in your quote. Prices are in U.S. dollars unless your invoice says otherwise, and do
-            not include taxes such as sales tax or Mexican IVA, which are added where they apply.
+            or in your quote. Each plan covers up to a set number of employees and an amount of
+            file storage. Custom Enterprise plans are set by quote.
           </li>
           <li>
-            We bill monthly by invoice, and accept payment by bank transfer, cash or other methods
-            we agree on. Payment is due by the date on the invoice.
+            Companies billed in Mexico pay in Mexican pesos (MXN); everyone else pays in U.S.
+            dollars (USD). Prices do not include taxes such as sales tax or Mexican IVA, which are
+            added where they apply.
+          </li>
+          <li>
+            You can pay monthly or yearly. A yearly plan costs ten times the monthly price and is
+            paid in advance for the year.
+          </li>
+          <li>
+            Extra storage is sold as add-ons, billed monthly on top of your plan. You can combine
+            them. An add-on starts once we approve it and appears on your next invoice.
+          </li>
+          <li>
+            We bill by invoice, and accept payment by bank transfer, cash or other methods we
+            agree on. Payment is due by the date on the invoice.
           </li>
           <li>
             If a payment is more than 15 days late, we may suspend the account after telling you.

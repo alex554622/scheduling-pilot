@@ -16,6 +16,8 @@ import {
   Pencil, Plus, Trash2, Star, AlertTriangle, Gift,
 } from "lucide-react";
 import { errorMessage } from "@/lib/error-message";
+import { formatGB, formatMoney, priceFor, type PlanPrice } from "@/lib/pricing";
+import { StorageAddonsPanel } from "@/components/storage-addons-admin";
 
 export const Route = createFileRoute("/_authenticated/platform")({
   component: PlatformPage,
@@ -27,6 +29,8 @@ type PlanRow = {
   id: string; name: string; price_cents: number; capacity: string;
   features: unknown; featured: boolean; active: boolean; sort_order: number;
   capabilities: unknown; max_employees: number | null;
+  code: string | null; storage_gb: number | null; is_legacy: boolean; is_custom: boolean;
+  plan_prices: PlanPrice[] | null;
 };
 
 function PlatformPage() {
@@ -68,10 +72,10 @@ function PlatformPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("pricing_plans")
-        .select("id, name, price_cents, capacity, features, featured, active, sort_order, capabilities, max_employees")
+        .select("id, name, price_cents, capacity, features, featured, active, sort_order, capabilities, max_employees, code, storage_gb, is_legacy, is_custom, plan_prices(currency, billing_interval, amount_cents)")
         .order("sort_order");
       if (error) throw error;
-      return (data ?? []) as PlanRow[];
+      return (data ?? []) as unknown as PlanRow[];
     },
   });
 
@@ -160,6 +164,8 @@ function PlatformPage() {
 
       <PlansPanel plans={plans} isLoading={plansQ.isLoading} />
 
+      <StorageAddonsPanel />
+
       <BillingRenewalsPanel />
 
       <TrialSettingsPanel plans={plans} />
@@ -216,6 +222,7 @@ function PlansPanel({ plans, isLoading }: { plans: PlanRow[]; isLoading: boolean
       id?: string; name: string; price_cents: number; capacity: string;
       features: string[]; active: boolean; sort_order: number;
       capabilities: Capabilities; max_employees: number | null;
+      storage_gb: number | null; prices: PlanPrice[];
     }) => {
       const payload = {
         name: v.name, price_cents: v.price_cents, capacity: v.capacity,
@@ -223,11 +230,30 @@ function PlansPanel({ plans, isLoading }: { plans: PlanRow[]; isLoading: boolean
         capabilities: v.capabilities, max_employees: v.max_employees,
         updated_at: new Date().toISOString(),
       };
-      if (v.id) {
-        const { error } = await supabase.from("pricing_plans").update(payload).eq("id", v.id);
+      let id = v.id;
+      if (id) {
+        const { error } = await supabase.from("pricing_plans").update({ ...payload, storage_gb: v.storage_gb }).eq("id", id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("pricing_plans").insert(payload);
+        const { data, error } = await supabase.from("pricing_plans").insert({ ...payload, storage_gb: v.storage_gb }).select("id").single();
+        if (error) throw error;
+        id = data.id;
+      }
+      // A blank price means "not sold in this currency / period", so remove it.
+      const keep = v.prices.filter((p) => p.amount_cents >= 0);
+      const drop = (["USD", "MXN"] as const).flatMap((currency) =>
+        (["month", "year"] as const).filter((iv) => !keep.some((p) => p.currency === currency && p.billing_interval === iv))
+          .map((iv) => ({ currency, iv })));
+      if (keep.length) {
+        const { error } = await supabase.from("plan_prices").upsert(
+          keep.map((p) => ({ plan_id: id!, ...p, updated_at: new Date().toISOString() })),
+          { onConflict: "plan_id,currency,billing_interval" },
+        );
+        if (error) throw error;
+      }
+      for (const d of drop) {
+        const { error } = await supabase.from("plan_prices").delete()
+          .eq("plan_id", id!).eq("currency", d.currency).eq("billing_interval", d.iv);
         if (error) throw error;
       }
     },
@@ -285,12 +311,15 @@ function PlansPanel({ plans, isLoading }: { plans: PlanRow[]; isLoading: boolean
                       {p.featured && (
                         <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">{t("Popular")}</span>
                       )}
+                      {p.is_legacy && (
+                        <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{t("Legacy")}</span>
+                      )}
                       {!p.active && (
                         <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{t("Hidden")}</span>
                       )}
                     </div>
                     <p className="truncate text-xs text-muted-foreground">
-                      {t("${price}/mo", { price: (p.price_cents / 100).toFixed(0) })} · {p.capacity} · {features.length === 1 ? t("1 feature") : t("{n} features", { n: features.length })}
+                      {planPriceLine(p)} · {seatLine(p.max_employees)} · {p.storage_gb == null ? t("no storage set") : formatGB(Number(p.storage_gb))} · {features.length === 1 ? t("1 extra") : t("{n} extras", { n: features.length })}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
@@ -328,12 +357,31 @@ function PlansPanel({ plans, isLoading }: { plans: PlanRow[]; isLoading: boolean
   );
 }
 
+const PRICE_SLOTS = [
+  { key: "usd_month", currency: "USD", interval: "month", label: "USD per month" },
+  { key: "usd_year", currency: "USD", interval: "year", label: "USD per year" },
+  { key: "mxn_month", currency: "MXN", interval: "month", label: "MXN per month" },
+  { key: "mxn_year", currency: "MXN", interval: "year", label: "MXN per year" },
+] as const;
+
+/** "$9.99 USD · $119 MXN /mo" for the plan list. */
+function planPriceLine(p: PlanRow): string {
+  const prices = p.plan_prices ?? [];
+  const usd = priceFor(prices, "USD", "month");
+  const mxn = priceFor(prices, "MXN", "month");
+  if (usd == null && mxn == null) {
+    return p.is_custom ? translate("Custom price") : `${formatMoney(p.price_cents, "USD")} ${translate("/mo")}`;
+  }
+  return [usd != null ? formatMoney(usd, "USD") : null, mxn != null ? formatMoney(mxn, "MXN") : null]
+    .filter(Boolean).join(" · ") + " " + translate("/mo");
+}
+
 function PlanDialog({
   open, plan, nextSort, pending, onCancel, onSave,
 }: {
   open: boolean; plan: PlanRow | null; nextSort: number; pending: boolean;
   onCancel: () => void;
-  onSave: (v: { name: string; price_cents: number; capacity: string; features: string[]; active: boolean; sort_order: number; capabilities: Capabilities; max_employees: number | null }) => void;
+  onSave: (v: { name: string; price_cents: number; capacity: string; features: string[]; active: boolean; sort_order: number; capabilities: Capabilities; max_employees: number | null; storage_gb: number | null; prices: PlanPrice[] }) => void;
 }) {
   const t = useT("admin");
   const [name, setName] = useState("");
@@ -342,6 +390,8 @@ function PlanDialog({
   const [active, setActive] = useState(true);
   const [caps, setCaps] = useState<Capabilities>(NO_CAPABILITIES);
   const [maxEmployees, setMaxEmployees] = useState("");
+  const [storage, setStorage] = useState("");
+  const [prices, setPrices] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!open) return;
@@ -351,7 +401,22 @@ function PlanDialog({
     setActive(plan?.active ?? true);
     setCaps(normalizeCapabilities(plan?.capabilities));
     setMaxEmployees(plan?.max_employees != null ? String(plan.max_employees) : "");
+    setStorage(plan?.storage_gb != null ? String(Number(plan.storage_gb)) : "");
+    const next: Record<string, string> = {};
+    for (const slot of PRICE_SLOTS) {
+      const c = priceFor(plan?.plan_prices ?? [], slot.currency, slot.interval);
+      next[slot.key] = c == null ? "" : String(c / 100);
+    }
+    setPrices(next);
   }, [open, plan]);
+
+  const priceList: PlanPrice[] = PRICE_SLOTS.flatMap((slot) => {
+    const raw = (prices[slot.key] ?? "").trim();
+    if (raw === "" || !Number.isFinite(Number(raw))) return [];
+    return [{ currency: slot.currency, billing_interval: slot.interval, amount_cents: Math.max(0, Math.round(Number(raw) * 100)) }];
+  });
+  const usdMonthly = priceFor(priceList, "USD", "month");
+  const storageGb = storage.trim() === "" ? null : Math.max(0, Number(storage));
 
   const grantedCount = CAPABILITY_LABELS.filter((c) => caps[c.key]).length;
   const seatCap = maxEmployees.trim() === "" ? null : Math.max(1, Math.round(Number(maxEmployees)));
@@ -359,17 +424,38 @@ function PlanDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onCancel(); }}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{plan ? t("Edit plan") : t("New plan")}</DialogTitle></DialogHeader>
         <div className="space-y-3 py-2">
           <div className="space-y-1.5">
             <Label htmlFor="pl-name">{t("Name")}</Label>
             <Input id="pl-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("e.g. Pro")} />
           </div>
+          <div className="space-y-1.5 rounded-lg border border-border p-3">
+            <Label className="text-sm">{t("Prices (before tax)")}</Label>
+            <div className="grid grid-cols-2 gap-3">
+              {PRICE_SLOTS.map((slot) => (
+                <div key={slot.key} className="space-y-1">
+                  <Label htmlFor={"pl-" + slot.key} className="text-xs text-muted-foreground">{t(slot.label)}</Label>
+                  <Input id={"pl-" + slot.key} type="number" min={0} step="0.01" value={prices[slot.key] ?? ""}
+                    placeholder={t("Not sold")}
+                    onChange={(e) => setPrices((p) => ({ ...p, [slot.key]: e.target.value }))} />
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">{t("Blank means the plan isn’t sold that way. Annual is usually 10 × monthly (2 months free).")}</p>
+            {usdMonthly == null && (
+              <div className="space-y-1 pt-1">
+                <Label htmlFor="pl-price" className="text-xs text-muted-foreground">{t("Fallback price (USD / month), for plans with no prices above")}</Label>
+                <Input id="pl-price" type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
+              </div>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="pl-price">{t("Price (USD / month)")}</Label>
-              <Input id="pl-price" type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
+              <Label htmlFor="pl-storage">{t("Included storage (GB)")}</Label>
+              <Input id="pl-storage" type="number" min={0} step="0.5" value={storage}
+                placeholder={t("None")} onChange={(e) => setStorage(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="pl-cap">{t("Capacity label")}</Label>
@@ -449,7 +535,7 @@ function PlanDialog({
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("Pricing card preview")}</p>
             <p className="mt-1.5 text-sm font-semibold text-foreground">{name || t("Untitled plan")}</p>
             <p className="text-xs text-muted-foreground">
-              {t("${price}/month", { price: (Number(price) || 0).toFixed(0) })} · {seatLine(seatCap)}
+              {usdMonthly != null ? `${formatMoney(usdMonthly, "USD")} ${t("/month")}` : t("Custom")} · {seatLine(seatCap)}{storageGb != null ? ` · ${formatGB(storageGb)}` : ""}
             </p>
             <ul className="mt-2 space-y-0.5">
               {previewBullets.length === 0 && (
@@ -473,7 +559,9 @@ function PlanDialog({
             disabled={!name.trim() || pending}
             onClick={() => onSave({
               name: name.trim(),
-              price_cents: Math.max(0, Math.round(Number(price) * 100)),
+              price_cents: usdMonthly ?? Math.max(0, Math.round(Number(price) * 100)),
+              storage_gb: storageGb,
+              prices: priceList,
               capacity: seatCap == null ? "Unlimited employees" : `Up to ${seatCap} employees`, // stored in English whatever language the admin uses
               features: features.split("\n").map((f) => f.trim()).filter(Boolean),
               active,

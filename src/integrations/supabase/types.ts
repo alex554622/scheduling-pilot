@@ -293,6 +293,30 @@ export type Database = {
         }
         Relationships: []
       }
+      plan_prices: {
+        Row: { amount_cents: number; billing_interval: string; currency: string; id: string; plan_id: string; updated_at: string }
+        Insert: { amount_cents: number; billing_interval: string; currency: string; id?: string; plan_id: string; updated_at?: string }
+        Update: { amount_cents?: number; billing_interval?: string; currency?: string; id?: string; plan_id?: string; updated_at?: string }
+        Relationships: []
+      }
+      storage_addons: {
+        Row: { active: boolean; code: string; created_at: string; gb: number; id: string; sort_order: number }
+        Insert: { active?: boolean; code: string; created_at?: string; gb: number; id?: string; sort_order?: number }
+        Update: { active?: boolean; code?: string; created_at?: string; gb?: number; id?: string; sort_order?: number }
+        Relationships: []
+      }
+      storage_addon_prices: {
+        Row: { addon_id: string; amount_cents: number; currency: string; id: string; updated_at: string }
+        Insert: { addon_id: string; amount_cents: number; currency: string; id?: string; updated_at?: string }
+        Update: { addon_id?: string; amount_cents?: number; currency?: string; id?: string; updated_at?: string }
+        Relationships: []
+      }
+      company_storage_addons: {
+        Row: { addon_id: string; company_id: string; decided_at: string | null; decided_by: string | null; id: string; note: string; quantity: number; requested_at: string; requested_by: string | null; status: string }
+        Insert: { addon_id: string; company_id: string; decided_at?: string | null; decided_by?: string | null; id?: string; note?: string; quantity?: number; requested_at?: string; requested_by?: string | null; status?: string }
+        Update: { addon_id?: string; company_id?: string; decided_at?: string | null; decided_by?: string | null; id?: string; note?: string; quantity?: number; requested_at?: string; requested_by?: string | null; status?: string }
+        Relationships: []
+      }
       kiosk_slides: {
         Row: {
           body: string | null
@@ -367,6 +391,7 @@ export type Database = {
       }
       companies: {
         Row: {
+          billing_country: string | null
           billing_mode: string
           created_at: string
           created_by: string | null
@@ -389,6 +414,7 @@ export type Database = {
           timezone: string
         }
         Insert: {
+          billing_country?: string | null
           billing_mode?: string
           created_at?: string
           created_by?: string | null
@@ -411,6 +437,7 @@ export type Database = {
           timezone?: string
         }
         Update: {
+          billing_country?: string | null
           billing_mode?: string
           created_at?: string
           created_by?: string | null
@@ -436,7 +463,11 @@ export type Database = {
       }
       company_subscriptions: {
         Row: {
+          billing_interval: string
           cancel_at_period_end: boolean
+          complimentary_storage_gb: number
+          price_override_cents: number | null
+          storage_gb_override: number | null
           company_id: string
           created_at: string
           current_period_end: string | null
@@ -450,7 +481,11 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          billing_interval?: string
           cancel_at_period_end?: boolean
+          complimentary_storage_gb?: number
+          price_override_cents?: number | null
+          storage_gb_override?: number | null
           company_id: string
           created_at?: string
           current_period_end?: string | null
@@ -464,7 +499,11 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          billing_interval?: string
           cancel_at_period_end?: boolean
+          complimentary_storage_gb?: number
+          price_override_cents?: number | null
+          storage_gb_override?: number | null
           company_id?: string
           created_at?: string
           current_period_end?: string | null
@@ -1113,6 +1152,11 @@ export type Database = {
           active: boolean
           capabilities: Json
           capacity: string
+          code: string | null
+          description: string
+          is_custom: boolean
+          is_legacy: boolean
+          storage_gb: number | null
           created_at: string
           featured: boolean
           features: Json
@@ -1127,6 +1171,11 @@ export type Database = {
           active?: boolean
           capabilities?: Json
           capacity?: string
+          code?: string | null
+          description?: string
+          is_custom?: boolean
+          is_legacy?: boolean
+          storage_gb?: number | null
           created_at?: string
           featured?: boolean
           features?: Json
@@ -1141,6 +1190,11 @@ export type Database = {
           active?: boolean
           capabilities?: Json
           capacity?: string
+          code?: string | null
+          description?: string
+          is_custom?: boolean
+          is_legacy?: boolean
+          storage_gb?: number | null
           created_at?: string
           featured?: boolean
           features?: Json
@@ -2230,6 +2284,20 @@ export type Database = {
       company_has_capability: { Args: { _company: string; _key: string }; Returns: boolean }
       company_plan_id: { Args: { _company: string }; Returns: string }
       company_seat_limit: { Args: { _company: string }; Returns: number }
+      company_plan_summary: { Args: { _company: string }; Returns: Json }
+      request_storage_addon: { Args: { _company: string; _addon: string; _quantity?: number }; Returns: Json }
+      set_storage_addon_status: { Args: { _id: string; _status: string; _note?: string }; Returns: Json }
+      set_company_billing_profile: {
+        Args: {
+          _company: string
+          _country: string
+          _interval: string
+          _complimentary_gb: number
+          _storage_override_gb: number | null
+          _price_override_cents: number | null
+        }
+        Returns: undefined
+      }
       company_trial_status: { Args: { _company: string }; Returns: Json }
       trial_days: { Args: never; Returns: number }
       trial_plan_id: { Args: never; Returns: string }
