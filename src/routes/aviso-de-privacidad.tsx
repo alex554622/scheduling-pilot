@@ -173,8 +173,12 @@ function AvisoPage() {
 
         <Section title="7. Conservación">
           <p>
-            Conservamos los datos mientras exista la cuenta. La plantilla de rostro se borra cuando
-            usted o un administrador la quitan, o al eliminar su cuenta o la de la empresa. Los
+            Conservamos los datos mientras exista la cuenta. La plantilla de rostro se borra
+            automáticamente en el primero de estos casos: usted deja de trabajar en la empresa (un
+            administrador lo da de baja o usted sale de ella), usted o un administrador la quitan,
+            pasan 3 años desde la última vez que se usó para checar, o se elimina su cuenta o la de
+            la empresa. Un rostro enviado que sigue esperando la aprobación de un administrador se
+            borra a los 30 días. Los
             registros de auditoría y las facturas se conservan después de eliminar una cuenta, por
             obligaciones legales y laborales. Las copias de respaldo se eliminan al reemplazarse.
           </p>
