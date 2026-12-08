@@ -9,10 +9,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, PenLine, RotateCcw, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, KeyRound, Loader2, PenLine, RotateCcw, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -23,6 +24,13 @@ import {
 } from "@/components/ui/dialog";
 import { toDayString } from "@/lib/day-string";
 import { localeTag, useT } from "@/lib/i18n";
+
+/**
+ * The electronic signature agreement the signer accepts, word for word. The
+ * text they saw (in their language) is stored with the signature.
+ */
+export const SIGNATURE_AGREEMENT =
+  "By signing electronically, I confirm that I have reviewed this time card and that the hours shown are true and correct. I agree that my electronic signature is the legal equivalent of my handwritten signature and that, each time I use it, I am authenticating and authorizing this document. I am responsible for keeping my account, password and signing PIN private and out of reach of anyone else; any signature made with my account and PIN will be treated as mine. The date and time of each signature are recorded on the time card.";
 
 export interface TimecardSignature {
   image: string;
@@ -108,6 +116,22 @@ export function TimecardSignaturePanel({
     onError: (e: Error) => setErr(e.message),
   });
 
+  const [pinReset, setPinReset] = useState(false);
+  /** A forgotten PIN: an admin or supervisor clears it; the employee then creates a new one. */
+  const resetPin = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc("reset_signature_pin" as never, { _user: userId } as never);
+      if (error) {
+        if (/reset_signature_pin|schema cache/i.test(error.message)) {
+          throw new Error(t("Time card signing isn't set up on the server yet. Ask an admin."));
+        }
+        throw error;
+      }
+    },
+    onSuccess: () => setPinReset(true),
+    onError: (e: Error) => setErr(e.message),
+  });
+
   const sig = sigQ.data;
   if (!userId) return null;
   if (!enabled && !sig) return null;
@@ -177,6 +201,32 @@ export function TimecardSignaturePanel({
             {t("{name} hasn't signed this time card yet.", { name: employeeName })}
           </p>
         )}
+        {!isSelf && canClear && enabled && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+            <span>{t("Forgot their signing PIN?")}</span>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
+              disabled={resetPin.isPending}
+              onClick={() => {
+                setErr(null);
+                setPinReset(false);
+                if (
+                  window.confirm(
+                    t("Reset {name}'s signing PIN? They will create a new one the next time they sign.", {
+                      name: employeeName,
+                    }),
+                  )
+                )
+                  resetPin.mutate();
+              }}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              {t("Reset signing PIN")}
+            </button>
+            {pinReset && <span className="text-emerald-600">{t("PIN reset.")}</span>}
+          </div>
+        )}
         {err && <p className="mt-2 text-sm text-destructive">{err}</p>}
       </div>
 
@@ -209,6 +259,9 @@ function SignDialog({
   const [drawn, setDrawn] = useState<string | null>(null);
   const [uploaded, setUploaded] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  const [agree, setAgree] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pin2, setPin2] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const onFile = async (file: File | undefined) => {
@@ -265,8 +318,27 @@ function SignDialog({
     setErr(null);
     setDrawn(null);
     setUploaded(null);
+    setAgree(false);
+    setPin("");
+    setPin2("");
     setPadKey((k) => k + 1);
   }, [open]);
+
+  /** Whether the signer has a PIN yet (else they create one here), and any lock. */
+  const pinQ = useQuery<{ has_pin: boolean; locked_until: string | null } | null>({
+    queryKey: ["my-signature-pin"],
+    enabled: open,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("signature_pin_status" as never);
+      if (error) {
+        if (/signature_pin_status|schema cache/i.test(error.message)) return null;
+        throw error;
+      }
+      return data as unknown as { has_pin: boolean; locked_until: string | null };
+    },
+  });
+  const hasPin = !!pinQ.data?.has_pin;
+  const pinOk = /^\d{4,6}$/.test(pin) && (hasPin || pin === pin2);
   useEffect(() => {
     if (open) {
       setMode(saved ? "saved" : "draw");
@@ -278,26 +350,65 @@ function SignDialog({
     mutationFn: async () => {
       const image = mode === "saved" ? saved : mode === "upload" ? uploaded : drawn;
       if (!image) throw new Error(t("Please sign in the box first."));
-      const { error } = await supabase.rpc("sign_timecard" as never, {
+      if (!agree) throw new Error(t("Please read and accept the electronic signature agreement."));
+      const notSetUp = () =>
+        new Error(t("Time card signing isn't set up on the server yet. Ask an admin."));
+      // First signature: create the PIN, then sign with it.
+      if (!hasPin) {
+        if (!/^\d{4,6}$/.test(pin)) throw new Error(t("Your PIN must be 4 to 6 digits."));
+        if (pin !== pin2) throw new Error(t("The two PINs don't match."));
+        const { data, error } = await supabase.rpc("set_signature_pin" as never, { _pin: pin } as never);
+        if (error) {
+          if (/set_signature_pin|schema cache/i.test(error.message)) throw notSetUp();
+          throw error;
+        }
+        const r = data as unknown as { ok: boolean; error?: string };
+        if (!r.ok) throw new Error(pinError(r));
+      }
+      const { data, error } = await supabase.rpc("sign_timecard" as never, {
         _period_start: toDayString(periodStart),
         _period_end: toDayString(periodEnd),
         _image: image,
         _save: mode !== "saved" && keep,
+        _pin: pin,
+        _consent: t(SIGNATURE_AGREEMENT),
       } as never);
       if (error) {
-        if (/sign_timecard|schema cache/i.test(error.message)) {
-          throw new Error(t("Time card signing isn't set up on the server yet. Ask an admin."));
-        }
+        if (/sign_timecard|schema cache/i.test(error.message)) throw notSetUp();
         throw error;
       }
+      const r = data as unknown as PinResult;
+      if (!r.ok) throw new Error(pinError(r));
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["timecard-signature"] });
       qc.invalidateQueries({ queryKey: ["my-saved-signature"] });
+      qc.invalidateQueries({ queryKey: ["my-signature-pin"] });
       onOpenChange(false);
     },
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) => {
+      setErr(e.message);
+      setPin("");
+      qc.invalidateQueries({ queryKey: ["my-signature-pin"] });
+    },
   });
+
+  type PinResult = { ok: boolean; error?: string; attempts_left?: number; locked_until?: string | null };
+  const pinError = (r: PinResult) => {
+    if (r.error === "wrong")
+      return t("That PIN isn't right. {n} tries left before signing is locked for 15 minutes.", {
+        n: r.attempts_left ?? 0,
+      });
+    if (r.error === "locked")
+      return t("Too many wrong PINs. Signing is locked until {time}. An admin can reset your PIN.", {
+        time: r.locked_until
+          ? new Date(r.locked_until).toLocaleTimeString(localeTag(), { hour: "numeric", minute: "2-digit" })
+          : "—",
+      });
+    if (r.error === "no_pin") return t("Create a signing PIN first.");
+    if (r.error === "bad_pin") return t("Your PIN must be 4 to 6 digits.");
+    return t("Couldn't sign. Please try again.");
+  };
 
   const forget = useMutation({
     mutationFn: async () => {
@@ -452,18 +563,77 @@ function SignDialog({
           </div>
         )}
 
-        <p className="rounded-md bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
-          {t(
-            "By signing, I confirm I have reviewed this time card and the hours shown are true and correct. The date and time of signing are recorded on the card.",
+        <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-100">
+          <p className="flex items-center gap-1.5 text-sm font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {t("Electronic signature agreement")}
+          </p>
+          <p className="mt-1 text-xs leading-relaxed">{t(SIGNATURE_AGREEMENT)}</p>
+          <label className="mt-2 flex items-start gap-2 text-sm font-medium">
+            <Checkbox className="mt-0.5" checked={agree} onCheckedChange={(v) => setAgree(v === true)} />
+            {t("I have read and agree to the electronic signature agreement.")}
+          </label>
+        </div>
+
+        <div className="space-y-2">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+            <KeyRound className="h-4 w-4 text-muted-foreground" />
+            {hasPin ? t("Enter your signing PIN") : t("Create a signing PIN (4 to 6 digits)")}
+          </p>
+          {!hasPin && (
+            <p className="text-xs text-muted-foreground">
+              {t("You'll enter this PIN every time you sign or save a signature. Keep it private; don't share it with anyone.")}
+            </p>
           )}
-        </p>
+          <div className="flex flex-wrap gap-2">
+            <Input
+              type="password"
+              inputMode="numeric"
+              autoComplete={hasPin ? "current-password" : "new-password"}
+              maxLength={6}
+              placeholder={hasPin ? t("PIN") : t("New PIN")}
+              aria-label={hasPin ? t("PIN") : t("New PIN")}
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              className="w-36 tracking-[0.4em] placeholder:tracking-normal"
+            />
+            {!hasPin && (
+              <Input
+                type="password"
+                inputMode="numeric"
+                autoComplete="new-password"
+                maxLength={6}
+                placeholder={t("Confirm PIN")}
+                aria-label={t("Confirm PIN")}
+                value={pin2}
+                onChange={(e) => setPin2(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className="w-36 tracking-[0.4em] placeholder:tracking-normal"
+              />
+            )}
+          </div>
+          {hasPin && (
+            <p className="text-xs text-muted-foreground">
+              {t("Forgot your PIN? Ask an admin or your supervisor to reset it, then create a new one.")}
+            </p>
+          )}
+          {pinQ.data?.locked_until && (
+            <p className="text-xs text-destructive">
+              {t("Too many wrong PINs. Signing is locked until {time}. An admin can reset your PIN.", {
+                time: new Date(pinQ.data.locked_until).toLocaleTimeString(localeTag(), {
+                  hour: "numeric",
+                  minute: "2-digit",
+                }),
+              })}
+            </p>
+          )}
+        </div>
         {err && <p className="text-sm text-destructive">{err}</p>}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t("Cancel")}
           </Button>
-          <Button onClick={() => sign.mutate()} disabled={!ready || sign.isPending}>
+          <Button onClick={() => sign.mutate()} disabled={!ready || !agree || !pinOk || sign.isPending}>
             {sign.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {t("Sign time card")}
           </Button>
