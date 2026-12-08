@@ -14,8 +14,6 @@ export const billing: Record<string, string> = {
 
   // Public pricing
   "Simple pricing": "Precios sencillos",
-  "Pick a plan by team size. Every plan has every feature.":
-    "Elige un plan según el tamaño de tu equipo. Todos los planes incluyen todas las funciones.",
   "Billing period": "Periodo de facturación",
   Monthly: "Mensual",
   Annual: "Anual",
@@ -189,4 +187,11 @@ export const billing: Record<string, string> = {
   "USD per year": "USD por año",
   "MXN per month": "MXN por mes",
   "MXN per year": "MXN por año",
+  "Pick a plan by team size and the features you need.": "Elige un plan según el tamaño de tu equipo y las funciones que necesitas.",
+  "One tablet or time clock for the team, face or PIN": "Una tableta o reloj checador para todo el equipo, con rostro o PIN",
+  "Compare features": "Comparar funciones",
+  "Feature": "Función",
+  "Included": "Incluido",
+  "Not included": "No incluido",
+  "All features, except:": "Todas las funciones, excepto:",
 };

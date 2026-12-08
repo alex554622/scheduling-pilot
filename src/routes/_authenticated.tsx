@@ -121,7 +121,7 @@ const NAV: NavItem[] = [
     label: "Shared clock-in",
     icon: Tablet,
     roles: ["company_admin"],
-    needs: "time_clock",
+    needs: "shared_clock_in",
   },
   // Not behind a plan capability: telling your own staff something is not a
   // premium feature.

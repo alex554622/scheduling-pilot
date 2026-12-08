@@ -404,7 +404,7 @@ function PlanListRow({
           </Button>
         )}
         <Button variant="outline" size="sm" onClick={onEdit}>
-          <Pencil className="mr-1.5 h-3.5 w-3.5" />{p.is_legacy ? t("Edit") : t("Edit prices")}
+          <Pencil className="mr-1.5 h-3.5 w-3.5" />{p.is_legacy ? t("Edit") : t("Edit plan")}
         </Button>
         <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive"
           disabled={busy || inUse} title={inUse ? reason : undefined}
