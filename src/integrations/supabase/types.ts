@@ -317,6 +317,18 @@ export type Database = {
         Update: { addon_id?: string; company_id?: string; decided_at?: string | null; decided_by?: string | null; id?: string; note?: string; quantity?: number; requested_at?: string; requested_by?: string | null; status?: string }
         Relationships: []
       }
+      storage_reservations: {
+        Row: { bucket: string; bytes: number; company_id: string; created_at: string; created_by: string | null; finished_at: string | null; id: string; path: string; status: string }
+        Insert: { bucket: string; bytes: number; company_id: string; created_at?: string; created_by?: string | null; finished_at?: string | null; id?: string; path: string; status?: string }
+        Update: { bucket?: string; bytes?: number; company_id?: string; created_at?: string; created_by?: string | null; finished_at?: string | null; id?: string; path?: string; status?: string }
+        Relationships: []
+      }
+      company_storage_usage: {
+        Row: { allowance_bytes: number; by_bucket: Json; company_id: string; files: number; measured_at: string; over_since: string | null; used_bytes: number }
+        Insert: { allowance_bytes?: number; by_bucket?: Json; company_id: string; files?: number; measured_at?: string; over_since?: string | null; used_bytes?: number }
+        Update: { allowance_bytes?: number; by_bucket?: Json; company_id?: string; files?: number; measured_at?: string; over_since?: string | null; used_bytes?: number }
+        Relationships: []
+      }
       kiosk_slides: {
         Row: {
           body: string | null
@@ -467,6 +479,7 @@ export type Database = {
           cancel_at_period_end: boolean
           complimentary_storage_gb: number
           price_override_cents: number | null
+          storage_enforced: boolean
           storage_gb_override: number | null
           company_id: string
           created_at: string
@@ -485,6 +498,7 @@ export type Database = {
           cancel_at_period_end?: boolean
           complimentary_storage_gb?: number
           price_override_cents?: number | null
+          storage_enforced?: boolean
           storage_gb_override?: number | null
           company_id: string
           created_at?: string
@@ -503,6 +517,7 @@ export type Database = {
           cancel_at_period_end?: boolean
           complimentary_storage_gb?: number
           price_override_cents?: number | null
+          storage_enforced?: boolean
           storage_gb_override?: number | null
           company_id?: string
           created_at?: string
@@ -2285,6 +2300,52 @@ export type Database = {
       company_plan_id: { Args: { _company: string }; Returns: string }
       company_seat_limit: { Args: { _company: string }; Returns: number }
       company_plan_summary: { Args: { _company: string }; Returns: Json }
+      reserve_storage: { Args: { _company: string; _bucket: string; _path: string; _bytes: number }; Returns: string }
+      finish_storage_reservation: { Args: { _id: string; _committed: boolean }; Returns: undefined }
+      reconcile_storage_usage: { Args: never; Returns: Json }
+      set_storage_enforcement: { Args: { _company: string; _on: boolean }; Returns: undefined }
+      move_company_to_plan: { Args: { _company: string; _plan: string; _note?: string }; Returns: undefined }
+      storage_overview: {
+        Args: never
+        Returns: {
+          company_id: string
+          company_name: string
+          company_status: string
+          plan_name: string
+          plan_is_legacy: boolean
+          employees: number
+          employee_limit: number | null
+          used_bytes: number
+          reserved_bytes: number
+          allowance_bytes: number
+          files: number
+          storage_enforced: boolean
+          over_since: string | null
+          measured_at: string | null
+          pending_addon_requests: number
+        }[]
+      }
+      plan_migration_preview: {
+        Args: never
+        Returns: {
+          company_id: string
+          company_name: string
+          company_status: string
+          sub_status: string
+          current_plan: string
+          current_price_cents: number | null
+          current_currency: string
+          employees: number
+          used_bytes: number
+          currency: string
+          billing_interval: string
+          suggested_plan_id: string | null
+          suggested_plan: string | null
+          suggested_price_cents: number | null
+          suggested_max_employees: number | null
+          suggested_storage_gb: number | null
+        }[]
+      }
       request_storage_addon: { Args: { _company: string; _addon: string; _quantity?: number }; Returns: Json }
       set_storage_addon_status: { Args: { _id: string; _status: string; _note?: string }; Returns: Json }
       set_company_billing_profile: {

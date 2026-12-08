@@ -34,6 +34,7 @@ import {
   Tablet,
   MessageSquare,
   Ghost,
+  HardDrive,
 } from "lucide-react";
 import { useAuth, ROLE_LABEL, type AppRole } from "@/lib/auth";
 import { CompanySwitcher } from "@/components/company-switcher";
@@ -83,6 +84,7 @@ const NAV: NavItem[] = [
     roles: ["super_admin", "company_admin", "supervisor", "employee"],
   },
   { to: "/platform", label: "Platform", icon: Gauge, roles: ["super_admin"] },
+  { to: "/storage-center", label: "Storage", icon: HardDrive, roles: ["super_admin"] },
   { to: "/companies", label: "Companies", icon: Building2, roles: ["super_admin"] },
   { to: "/accounts", label: "Accounts", icon: UserCog, roles: ["super_admin"] },
   {

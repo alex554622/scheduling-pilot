@@ -34,6 +34,7 @@ import { Route as AuthenticatedTradesRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedTimeclockRouteImport } from './routes/_authenticated/timeclock'
 import { Route as AuthenticatedTimecardsRouteImport } from './routes/_authenticated/timecards'
 import { Route as AuthenticatedTimeOffRouteImport } from './routes/_authenticated/time-off'
+import { Route as AuthenticatedStorageCenterRouteImport } from './routes/_authenticated/storage-center'
 import { Route as AuthenticatedSharedClockInRouteImport } from './routes/_authenticated/shared-clock-in'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedScheduleRouteImport } from './routes/_authenticated/schedule'
@@ -176,6 +177,12 @@ const AuthenticatedTimeOffRoute = AuthenticatedTimeOffRouteImport.update({
   path: '/time-off',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedStorageCenterRoute =
+  AuthenticatedStorageCenterRouteImport.update({
+    id: '/storage-center',
+    path: '/storage-center',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedSharedClockInRoute =
   AuthenticatedSharedClockInRouteImport.update({
     id: '/shared-clock-in',
@@ -300,6 +307,7 @@ export interface FileRoutesByFullPath {
   '/schedule': typeof AuthenticatedScheduleRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shared-clock-in': typeof AuthenticatedSharedClockInRoute
+  '/storage-center': typeof AuthenticatedStorageCenterRoute
   '/time-off': typeof AuthenticatedTimeOffRoute
   '/timecards': typeof AuthenticatedTimecardsRoute
   '/timeclock': typeof AuthenticatedTimeclockRoute
@@ -343,6 +351,7 @@ export interface FileRoutesByTo {
   '/schedule': typeof AuthenticatedScheduleRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shared-clock-in': typeof AuthenticatedSharedClockInRoute
+  '/storage-center': typeof AuthenticatedStorageCenterRoute
   '/time-off': typeof AuthenticatedTimeOffRoute
   '/timecards': typeof AuthenticatedTimecardsRoute
   '/timeclock': typeof AuthenticatedTimeclockRoute
@@ -388,6 +397,7 @@ export interface FileRoutesById {
   '/_authenticated/schedule': typeof AuthenticatedScheduleRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/shared-clock-in': typeof AuthenticatedSharedClockInRoute
+  '/_authenticated/storage-center': typeof AuthenticatedStorageCenterRoute
   '/_authenticated/time-off': typeof AuthenticatedTimeOffRoute
   '/_authenticated/timecards': typeof AuthenticatedTimecardsRoute
   '/_authenticated/timeclock': typeof AuthenticatedTimeclockRoute
@@ -433,6 +443,7 @@ export interface FileRouteTypes {
     | '/schedule'
     | '/settings'
     | '/shared-clock-in'
+    | '/storage-center'
     | '/time-off'
     | '/timecards'
     | '/timeclock'
@@ -476,6 +487,7 @@ export interface FileRouteTypes {
     | '/schedule'
     | '/settings'
     | '/shared-clock-in'
+    | '/storage-center'
     | '/time-off'
     | '/timecards'
     | '/timeclock'
@@ -520,6 +532,7 @@ export interface FileRouteTypes {
     | '/_authenticated/schedule'
     | '/_authenticated/settings'
     | '/_authenticated/shared-clock-in'
+    | '/_authenticated/storage-center'
     | '/_authenticated/time-off'
     | '/_authenticated/timecards'
     | '/_authenticated/timeclock'
@@ -730,6 +743,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTimeOffRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/storage-center': {
+      id: '/_authenticated/storage-center'
+      path: '/storage-center'
+      fullPath: '/storage-center'
+      preLoaderRoute: typeof AuthenticatedStorageCenterRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/shared-clock-in': {
       id: '/_authenticated/shared-clock-in'
       path: '/shared-clock-in'
@@ -884,6 +904,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedScheduleRoute: typeof AuthenticatedScheduleRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedSharedClockInRoute: typeof AuthenticatedSharedClockInRoute
+  AuthenticatedStorageCenterRoute: typeof AuthenticatedStorageCenterRoute
   AuthenticatedTimeOffRoute: typeof AuthenticatedTimeOffRoute
   AuthenticatedTimecardsRoute: typeof AuthenticatedTimecardsRoute
   AuthenticatedTimeclockRoute: typeof AuthenticatedTimeclockRoute
@@ -909,6 +930,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedScheduleRoute: AuthenticatedScheduleRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedSharedClockInRoute: AuthenticatedSharedClockInRoute,
+  AuthenticatedStorageCenterRoute: AuthenticatedStorageCenterRoute,
   AuthenticatedTimeOffRoute: AuthenticatedTimeOffRoute,
   AuthenticatedTimecardsRoute: AuthenticatedTimecardsRoute,
   AuthenticatedTimeclockRoute: AuthenticatedTimeclockRoute,

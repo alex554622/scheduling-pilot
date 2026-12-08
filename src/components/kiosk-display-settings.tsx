@@ -36,6 +36,7 @@ import {
   type KioskSlide,
 } from "@/components/kiosk-slideshow";
 import { useT } from "@/lib/i18n";
+import { finishStorageReservation, reserveStorage } from "@/lib/storage-reservations";
 
 /**
  * The "Display" section of the shared clock-in set-up page: simple keypad or
@@ -104,7 +105,11 @@ export function KioskDisplaySettings({ companyId }: { companyId: string }) {
   });
   const slides = slidesQ.data ?? [];
 
-  const refreshSlides = () => void qc.invalidateQueries({ queryKey: ["kiosk-slides", companyId] });
+  const refreshSlides = () => {
+    void qc.invalidateQueries({ queryKey: ["kiosk-slides", companyId] });
+    // Pictures count toward storage on the Subscription & Storage page.
+    void qc.invalidateQueries({ queryKey: ["company-plan-summary", companyId] });
+  };
   const onError = (e: Error) => setError(e.message);
 
   const idleNum = Number(idle);
@@ -147,10 +152,17 @@ export function KioskDisplaySettings({ companyId }: { companyId: string }) {
             ?.toLowerCase()
             .replace(/[^a-z0-9]/g, "") || "img";
         const path = `${companyId}/${crypto.randomUUID()}.${ext}`;
+        // Reserve the space first. When the company's storage limit is
+        // enforced and the picture won't fit, this is where it stops, with a
+        // message saying so; Storage also refuses an unreserved upload then.
+        const reservation = await reserveStorage(companyId, KIOSK_SLIDES_BUCKET, path, file.size);
         const { error: upErr } = await supabase.storage
           .from(KIOSK_SLIDES_BUCKET)
           .upload(path, file, { contentType: file.type, cacheControl: "31536000" });
-        if (upErr) throw upErr;
+        if (upErr) {
+          await finishStorageReservation(reservation, false);
+          throw upErr;
+        }
         const { error: insErr } = await supabase.from("kiosk_slides").insert({
           company_id: companyId,
           kind: "image",
@@ -160,8 +172,10 @@ export function KioskDisplaySettings({ companyId }: { companyId: string }) {
         });
         if (insErr) {
           await supabase.storage.from(KIOSK_SLIDES_BUCKET).remove([path]);
+          await finishStorageReservation(reservation, false);
           throw insErr;
         }
+        await finishStorageReservation(reservation, true);
       }
     },
     onSuccess: () => setError(null),
