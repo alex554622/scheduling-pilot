@@ -458,6 +458,18 @@ function LoginPage() {
                   {busy && <Loader2 className="h-4 w-4 animate-spin" />} {t("Create account")}
                 </Button>
 
+                <p className="text-center text-xs text-muted-foreground">
+                  {t("By creating an account you agree to the")}{" "}
+                  <Link to="/terms" className="underline hover:text-foreground">
+                    {t("Terms of Service")}
+                  </Link>{" "}
+                  {t("and the")}{" "}
+                  <Link to="/privacy" className="underline hover:text-foreground">
+                    {t("Privacy policy")}
+                  </Link>
+                  .
+                </p>
+
                 <p className="text-center text-sm text-muted-foreground">
                   {t("Already have an account?")}{" "}
                   <button
@@ -492,6 +504,9 @@ function LoginPage() {
             )}
             <Link to="/privacy" className="hover:text-foreground">
               {t("Privacy policy")}
+            </Link>
+            <Link to="/terms" className="hover:text-foreground">
+              {t("Terms of Service")}
             </Link>
           </p>
       </div>

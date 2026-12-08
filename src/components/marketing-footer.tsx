@@ -59,6 +59,16 @@ export function MarketingFooter() {
                 </Link>
               </li>
               <li>
+                <Link to="/terms" className="text-muted-foreground hover:text-primary">
+                  Terms of service
+                </Link>
+              </li>
+              <li>
+                <Link to="/aviso-de-privacidad" className="text-muted-foreground hover:text-primary">
+                  Aviso de privacidad (México)
+                </Link>
+              </li>
+              <li>
                 <Link to="/delete-account" className="text-muted-foreground hover:text-primary">
                   Delete your account
                 </Link>

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as WorkforceManagementRouteImport } from './routes/workforce-management'
 import { Route as TimeOffManagementRouteImport } from './routes/time-off-management'
 import { Route as TimeClockRouteImport } from './routes/time-clock'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as ShiftTradingRouteImport } from './routes/shift-trading'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -21,6 +22,7 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as EmployeeSchedulingRouteImport } from './routes/employee-scheduling'
 import { Route as DownloadRouteImport } from './routes/download'
 import { Route as DeleteAccountRouteImport } from './routes/delete-account'
+import { Route as AvisoDePrivacidadRouteImport } from './routes/aviso-de-privacidad'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
@@ -63,6 +65,11 @@ const TimeOffManagementRoute = TimeOffManagementRouteImport.update({
 const TimeClockRoute = TimeClockRouteImport.update({
   id: '/time-clock',
   path: '/time-clock',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShiftTradingRoute = ShiftTradingRouteImport.update({
@@ -108,6 +115,11 @@ const DownloadRoute = DownloadRouteImport.update({
 const DeleteAccountRoute = DeleteAccountRouteImport.update({
   id: '/delete-account',
   path: '/delete-account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AvisoDePrivacidadRoute = AvisoDePrivacidadRouteImport.update({
+  id: '/aviso-de-privacidad',
+  path: '/aviso-de-privacidad',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AboutRoute = AboutRouteImport.update({
@@ -258,6 +270,7 @@ const AuthenticatedEmployeesJoinRequestsRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/aviso-de-privacidad': typeof AvisoDePrivacidadRoute
   '/delete-account': typeof DeleteAccountRoute
   '/download': typeof DownloadRoute
   '/employee-scheduling': typeof EmployeeSchedulingRoute
@@ -267,6 +280,7 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/shift-trading': typeof ShiftTradingRoute
+  '/terms': typeof TermsRoute
   '/time-clock': typeof TimeClockRoute
   '/time-off-management': typeof TimeOffManagementRoute
   '/workforce-management': typeof WorkforceManagementRoute
@@ -299,6 +313,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/aviso-de-privacidad': typeof AvisoDePrivacidadRoute
   '/delete-account': typeof DeleteAccountRoute
   '/download': typeof DownloadRoute
   '/employee-scheduling': typeof EmployeeSchedulingRoute
@@ -308,6 +323,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/shift-trading': typeof ShiftTradingRoute
+  '/terms': typeof TermsRoute
   '/time-clock': typeof TimeClockRoute
   '/time-off-management': typeof TimeOffManagementRoute
   '/workforce-management': typeof WorkforceManagementRoute
@@ -342,6 +358,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/about': typeof AboutRoute
+  '/aviso-de-privacidad': typeof AvisoDePrivacidadRoute
   '/delete-account': typeof DeleteAccountRoute
   '/download': typeof DownloadRoute
   '/employee-scheduling': typeof EmployeeSchedulingRoute
@@ -351,6 +368,7 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/shift-trading': typeof ShiftTradingRoute
+  '/terms': typeof TermsRoute
   '/time-clock': typeof TimeClockRoute
   '/time-off-management': typeof TimeOffManagementRoute
   '/workforce-management': typeof WorkforceManagementRoute
@@ -385,6 +403,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/about'
+    | '/aviso-de-privacidad'
     | '/delete-account'
     | '/download'
     | '/employee-scheduling'
@@ -394,6 +413,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/shift-trading'
+    | '/terms'
     | '/time-clock'
     | '/time-off-management'
     | '/workforce-management'
@@ -426,6 +446,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/about'
+    | '/aviso-de-privacidad'
     | '/delete-account'
     | '/download'
     | '/employee-scheduling'
@@ -435,6 +456,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/shift-trading'
+    | '/terms'
     | '/time-clock'
     | '/time-off-management'
     | '/workforce-management'
@@ -468,6 +490,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/about'
+    | '/aviso-de-privacidad'
     | '/delete-account'
     | '/download'
     | '/employee-scheduling'
@@ -477,6 +500,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/shift-trading'
+    | '/terms'
     | '/time-clock'
     | '/time-off-management'
     | '/workforce-management'
@@ -511,6 +535,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   AboutRoute: typeof AboutRoute
+  AvisoDePrivacidadRoute: typeof AvisoDePrivacidadRoute
   DeleteAccountRoute: typeof DeleteAccountRoute
   DownloadRoute: typeof DownloadRoute
   EmployeeSchedulingRoute: typeof EmployeeSchedulingRoute
@@ -520,6 +545,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   ShiftTradingRoute: typeof ShiftTradingRoute
+  TermsRoute: typeof TermsRoute
   TimeClockRoute: typeof TimeClockRoute
   TimeOffManagementRoute: typeof TimeOffManagementRoute
   WorkforceManagementRoute: typeof WorkforceManagementRoute
@@ -548,6 +574,13 @@ declare module '@tanstack/react-router' {
       path: '/time-clock'
       fullPath: '/time-clock'
       preLoaderRoute: typeof TimeClockRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shift-trading': {
@@ -611,6 +644,13 @@ declare module '@tanstack/react-router' {
       path: '/delete-account'
       fullPath: '/delete-account'
       preLoaderRoute: typeof DeleteAccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/aviso-de-privacidad': {
+      id: '/aviso-de-privacidad'
+      path: '/aviso-de-privacidad'
+      fullPath: '/aviso-de-privacidad'
+      preLoaderRoute: typeof AvisoDePrivacidadRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/about': {
@@ -885,6 +925,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   AboutRoute: AboutRoute,
+  AvisoDePrivacidadRoute: AvisoDePrivacidadRoute,
   DeleteAccountRoute: DeleteAccountRoute,
   DownloadRoute: DownloadRoute,
   EmployeeSchedulingRoute: EmployeeSchedulingRoute,
@@ -894,6 +935,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   ShiftTradingRoute: ShiftTradingRoute,
+  TermsRoute: TermsRoute,
   TimeClockRoute: TimeClockRoute,
   TimeOffManagementRoute: TimeOffManagementRoute,
   WorkforceManagementRoute: WorkforceManagementRoute,

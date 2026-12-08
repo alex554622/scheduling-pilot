@@ -40,6 +40,8 @@ export const LIGHT_ONLY_PATHS = [
   "/delete-account",
   "/download",
   "/privacy",
+  "/terms",
+  "/aviso-de-privacidad",
   "/employee-scheduling",
   "/shift-trading",
   "/time-clock",
