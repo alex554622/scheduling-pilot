@@ -333,7 +333,13 @@ function StorageCard({ s }: { s: CompanyPlanSummary }) {
           / {formatGB(st.allowance_gb)}
         </span>
       </p>
-      <Meter used={st.used_bytes} limit={allowanceBytes || null} />
+      <Meter used={st.used_bytes + (st.reserved_bytes ?? 0)} limit={allowanceBytes || null} />
+      {(st.reserved_bytes ?? 0) > 0 && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t("{size} uploading", { size: formatBytes(st.reserved_bytes ?? 0) })}
+        </p>
+      )}
+      <StorageAlert s={s} />
 
       <dl className="mt-4 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
         <dt className="text-muted-foreground">{t("Included with plan")}</dt>
@@ -381,6 +387,47 @@ function StorageCard({ s }: { s: CompanyPlanSummary }) {
         {t("Storage counts uploaded files. Schedules, timecards and other records don't count.")}
       </p>
     </div>
+  );
+}
+
+/**
+ * Warnings at 80%, 90% and full. What "full" means depends on whether the
+ * platform admin has switched the limit on for this company.
+ */
+function StorageAlert({ s }: { s: CompanyPlanSummary }) {
+  const t = useT("admin");
+  const st = s.storage;
+  const allowance = st.allowance_gb * BYTES_PER_GB;
+  const enforced = !!st.enforced;
+  if (!allowance) {
+    return st.used_bytes > 0 ? (
+      <p className="mt-2 text-xs text-warning-foreground">
+        {t("Your plan includes no storage. Add storage to keep uploading.")}
+      </p>
+    ) : null;
+  }
+  const pct = ((st.used_bytes + (st.reserved_bytes ?? 0)) / allowance) * 100;
+  if (pct < 80) {
+    return enforced ? (
+      <p className="mt-2 text-xs text-muted-foreground">
+        {t("Uploads stop when storage is full.")}
+      </p>
+    ) : null;
+  }
+  const full = pct >= 100;
+  // 80% and 90% get the same amber note; full turns red.
+  const text = full
+    ? enforced
+      ? t("Storage is full. New uploads are refused until you delete files or add storage.")
+      : t("You're over your storage allowance. Delete files or add storage.")
+    : t("Storage is {pct}% full.", { pct: Math.floor(pct) });
+  return (
+    <p
+      className={`mt-2 flex items-start gap-1.5 rounded-md px-2 py-1.5 text-xs ${full ? "bg-destructive/10 text-destructive" : "bg-warning/15 text-warning-foreground"}`}
+    >
+      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      {text}
+    </p>
   );
 }
 

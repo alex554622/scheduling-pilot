@@ -199,6 +199,7 @@ export interface CompanyPlanSummary {
     complimentary_storage_gb: number;
     storage_gb_override: number | null;
     price_override_cents: number | null;
+    storage_enforced?: boolean;
   } | null;
   price_cents: number | null;
   monthly_price_cents: number | null;
@@ -211,6 +212,9 @@ export interface CompanyPlanSummary {
     complimentary_gb: number;
     allowance_gb: number;
     used_bytes: number;
+    reserved_bytes?: number;
+    enforced?: boolean;
+    measured_at?: string | null;
     by_bucket: { bucket: string; bytes: number; files: number }[];
   };
   addons: {
@@ -243,6 +247,7 @@ export function useCompanyPlanSummary(companyId: string | null | undefined) {
         complimentary_gb: Number(st.complimentary_gb),
         allowance_gb: Number(st.allowance_gb),
         used_bytes: Number(st.used_bytes),
+        reserved_bytes: Number(st.reserved_bytes ?? 0),
       };
       s.addons = s.addons.map((a) => ({ ...a, gb: Number(a.gb) }));
       return s;

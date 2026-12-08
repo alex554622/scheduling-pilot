@@ -114,6 +114,62 @@ export const billing: Record<string, string> = {
   "Fallback price (USD / month), for plans with no prices above":
     "Precio de respaldo (USD / mes), para planes sin precios arriba",
   "Included storage (GB)": "Almacenamiento incluido (GB)",
+  // Storage Management Center
+  "Storage Management Center": "Centro de almacenamiento",
+  "Files each company stores against what its plan and add-ons allow, and moving companies onto the new plans.":
+    "Los archivos de cada empresa frente a lo que permiten su plan y complementos, y el cambio de empresas a los planes nuevos.",
+  Stored: "Almacenado",
+  "of {total} sold": "de {total} vendidos",
+  "Over allowance": "Excedidas",
+  "{n} at 80% or more": "{n} al 80% o más",
+  "Limit enforced": "Límite aplicado",
+  "of {n} companies": "de {n} empresas",
+  "Add-on requests": "Solicitudes de complementos",
+  "approve on Platform": "se aprueban en Plataforma",
+  "Usage by company": "Uso por empresa",
+  "Measured live. Last reconciled {when}; it runs every hour.":
+    "Medido en vivo. Última conciliación: {when}; se hace cada hora.",
+  "Measured live. Reconciliation runs every hour.":
+    "Medido en vivo. La conciliación se hace cada hora.",
+  "Reconcile now": "Conciliar ahora",
+  "Enforce limit": "Aplicar límite",
+  "Nothing here.": "Nada por aquí.",
+  "{n} add-on request waiting": "{n} solicitud de complemento pendiente",
+  "{size} uploading": "{size} subiéndose",
+  "over since {date}": "excedida desde {date}",
+  "Enforce storage limit for {name}": "Aplicar el límite de almacenamiento a {name}",
+  "With the limit enforced, an upload that would go past the allowance is refused. Nothing already stored is deleted, and the company can still delete files. Storage counts uploaded files only; today that is the time clock slideshow pictures.":
+    "Con el límite aplicado, se rechaza una subida que exceda la capacidad. No se borra nada de lo guardado y la empresa puede seguir borrando archivos. Solo cuentan los archivos subidos; hoy son las imágenes de la presentación del reloj checador.",
+  "Move companies to the new plans": "Cambiar empresas a los planes nuevos",
+  "Companies on a legacy plan or none, with the smallest new plan that fits their people and files today. Nothing changes until you press Move for a company. The new plan's employee limit applies from then on; nobody already in the company is removed.":
+    "Empresas en un plan anterior o sin plan, con el plan nuevo más pequeño que hoy cubre a su gente y sus archivos. Nada cambia hasta que presionas Cambiar en una empresa. Desde ese momento aplica el límite de empleados del plan nuevo; no se quita a nadie que ya esté en la empresa.",
+  Uses: "Usa",
+  "Move to": "Cambiar a",
+  "New price": "Precio nuevo",
+  "Every company is on a current plan.": "Todas las empresas están en un plan vigente.",
+  "New plan for {name}": "Plan nuevo para {name}",
+  "Choose…": "Elegir…",
+  fits: "le queda",
+  "No standard plan fits; consider Custom Enterprise.":
+    "Ningún plan estándar le queda; considera Empresarial a la medida.",
+  "Has more people than this plan allows.": "Tiene más personas de las que permite este plan.",
+  "Stores more than this plan includes.": "Guarda más de lo que incluye este plan.",
+  "Set on the company": "Se define en la empresa",
+  Move: "Cambiar",
+  "Prices shown are in each company's billing currency and period. Moving a company doesn't send an invoice or tell the company; let them know first.":
+    "Los precios están en la moneda y periodo de cada empresa. Cambiar una empresa no envía factura ni le avisa; avísale antes.",
+
+  // Storage alerts for the company
+  "Your plan includes no storage. Add storage to keep uploading.":
+    "Tu plan no incluye almacenamiento. Agrega almacenamiento para seguir subiendo archivos.",
+  "Uploads stop when storage is full.":
+    "Las subidas se detienen cuando el almacenamiento se llena.",
+  "Storage is full. New uploads are refused until you delete files or add storage.":
+    "El almacenamiento está lleno. No se aceptan subidas nuevas hasta que borres archivos o agregues almacenamiento.",
+  "You're over your storage allowance. Delete files or add storage.":
+    "Excediste tu almacenamiento. Borra archivos o agrega almacenamiento.",
+  "Storage is {pct}% full.": "El almacenamiento está al {pct}%.",
+
   "USD per month": "USD por mes",
   "USD per year": "USD por año",
   "MXN per month": "MXN por mes",
