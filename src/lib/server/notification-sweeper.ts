@@ -1,5 +1,8 @@
 /**
- * Deletes notifications 24 hours after they were read.
+ * Deletes notifications 24 hours after they were read, and face clock-in data
+ * past its retention limit (purge_expired_face_data: faces of people who left
+ * the company, faces not used for 3 years, scans waiting for approval over 30
+ * days). The privacy policy promises that schedule, so this must keep running.
  *
  * Its own loop rather than a step in the push dispatcher: that one only starts
  * when the VAPID keys are set, and a deployment without push still needs its
@@ -17,6 +20,20 @@ import { readCutoff } from "@/lib/notification-retention";
 const SWEEP_EVERY_MS = 60 * 60 * 1000;
 
 const RUNNING = Symbol.for("scheduling-pilot.notification-sweeper");
+
+async function sweepFaces(): Promise<void> {
+  const { data, error } = await supabaseAdmin.rpc("purge_expired_face_data");
+  if (error) {
+    console.error("[faces] retention sweep failed:", error.message);
+    return;
+  }
+  const counts = (data ?? {}) as Record<string, number>;
+  const removed = Object.entries(counts).filter(([key, n]) => key !== "tickets" && n > 0);
+  if (removed.length) {
+    const list = removed.map(([key, n]) => `${n} ${key}`).join(", ");
+    console.info(`[faces] retention sweep deleted ${list}`);
+  }
+}
 
 async function sweep(): Promise<void> {
   const { error, count } = await supabaseAdmin
@@ -45,7 +62,10 @@ export function startNotificationSweeper(): void {
   }
   global[RUNNING] = true;
 
-  const run = () => void sweep().catch((e) => console.error("[notifications] sweep failed:", e));
+  const run = () => {
+    void sweep().catch((e) => console.error("[notifications] sweep failed:", e));
+    void sweepFaces().catch((e) => console.error("[faces] retention sweep failed:", e));
+  };
   run();
   const timer = setInterval(run, SWEEP_EVERY_MS);
   // Never the reason the process stays up on shutdown.
