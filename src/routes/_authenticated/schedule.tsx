@@ -16,6 +16,7 @@ import { useStaffVisibility } from "@/lib/staff-visibility";
 import { useManagedScope } from "@/lib/supervisor-scope";
 import { ScheduleVisibilityPanel } from "@/components/schedule-visibility-panel";
 import { MarkTimeOffForm } from "@/components/mark-time-off";
+import { TimeOffEditor, type TimeOffTarget } from "@/components/time-off-editor";
 import {
   Dialog,
   DialogContent,
@@ -1263,6 +1264,8 @@ function ScheduleBuilder(props: BuilderProps) {
   const tag = useLocaleTag();
   const qc = useQueryClient();
   const [edit, setEdit] = useState<EditTarget | null>(null);
+  // A tapped Vacation (or other time-off) cell, open for change or removal.
+  const [offEdit, setOffEdit] = useState<TimeOffTarget | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [savingPdf, setSavingPdf] = useState(false);
   // Picking several shifts or days happens only after pressing Select; a plain
@@ -1716,7 +1719,7 @@ function ScheduleBuilder(props: BuilderProps) {
       />
 
       {view === "day" && (
-        <DayView {...props} groups={groups} onEdit={setEdit} paste={paste} />
+        <DayView {...props} groups={groups} onEdit={setEdit} onTimeOff={setOffEdit} paste={paste} />
       )}
       {/* Week and 2-Week are the weekly grid itself — the posted sheet — and
           also where shifts are added, edited, picked and pasted. */}
@@ -1770,6 +1773,15 @@ function ScheduleBuilder(props: BuilderProps) {
                     }
                     onEditCell(memberId, day, null);
                   },
+                  onTimeOff: (memberId, day, off) => {
+                    if (!off.id) return;
+                    const m = members.find((x) => x.id === memberId);
+                    setOffEdit({
+                      requestId: off.id,
+                      memberName: m?.full_name || t("(unnamed)"),
+                      day,
+                    });
+                  },
                 }
               : undefined
           }
@@ -1787,6 +1799,7 @@ function ScheduleBuilder(props: BuilderProps) {
         onClose={() => setEdit(null)}
         onCopy={startCopy}
       />
+      <TimeOffEditor target={offEdit} onClose={() => setOffEdit(null)} />
     </div>
   );
 }
@@ -1812,10 +1825,12 @@ function DayView({
   canEdit,
   isLoading,
   onEdit,
+  onTimeOff,
   paste,
 }: BuilderProps & {
   groups: TeamGroup[] | null;
   onEdit: (t: EditTarget) => void;
+  onTimeOff?: (t: TimeOffTarget) => void;
   paste?: PasteMode;
 }) {
   const t = useT("schedule");
@@ -1884,11 +1899,27 @@ function DayView({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {off && (
-                    <span className="inline-flex items-center gap-1 rounded-md border border-dashed border-warning/60 bg-warning/15 px-2.5 py-1.5 text-xs font-semibold text-warning-foreground">
-                      <Plane className="h-3.5 w-3.5" /> {timeOffLabel(off)}
-                    </span>
-                  )}
+                  {off &&
+                    (canEdit && onTimeOff && off.id ? (
+                      <button
+                        type="button"
+                        title={t("Click to change or remove this time off")}
+                        onClick={() =>
+                          onTimeOff({
+                            requestId: off.id!,
+                            memberName: m.full_name || t("(unnamed)"),
+                            day,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-dashed border-warning/60 bg-warning/15 px-2.5 py-1.5 text-xs font-semibold text-warning-foreground hover:bg-warning/25"
+                      >
+                        <Plane className="h-3.5 w-3.5" /> {timeOffLabel(off)}
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-dashed border-warning/60 bg-warning/15 px-2.5 py-1.5 text-xs font-semibold text-warning-foreground">
+                        <Plane className="h-3.5 w-3.5" /> {timeOffLabel(off)}
+                      </span>
+                    ))}
                   {mine.length === 0 ? (
                     off ? null : canEdit && paste ? (
                       <button

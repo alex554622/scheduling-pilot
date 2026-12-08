@@ -64,6 +64,8 @@ const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
 /** Approved time off, dates inclusive as YYYY-MM-DD. */
 export interface GridTimeOff {
+  /** The request's id, on the builder only: lets the cell open it. */
+  id?: string;
   employee_id: string;
   start_date: string;
   end_date: string;
@@ -93,6 +95,8 @@ export interface GridEditing {
   onDayHeader: (day: Date) => void;
   onShift: (personId: string, day: Date, s: GridShift) => void;
   onEmpty: (personId: string, day: Date) => void;
+  /** Tap a day of someone's time off to change or remove it. */
+  onTimeOff?: (personId: string, day: Date, off: GridTimeOff) => void;
 }
 const dayKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -408,11 +412,21 @@ export function ScheduleGrid({
                               }`}
                             >
                               <div className="space-y-1">
-                                {off && (
-                                  <div className="rounded-lg border border-dashed border-amber-500/70 bg-amber-400/20 px-2 py-1.5 text-center text-[12px] font-semibold leading-tight text-amber-950 dark:text-amber-50">
-                                    {t(TIME_OFF_LABEL[off.kind] ?? "Day off")}
-                                  </div>
-                                )}
+                                {off &&
+                                  (person && off.id && editing!.onTimeOff && !editing!.picking ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => editing!.onTimeOff!(row.id, d, off)}
+                                      title={t("Click to change or remove this time off")}
+                                      className="block w-full rounded-lg border border-dashed border-amber-500/70 bg-amber-400/20 px-2 py-1.5 text-center text-[12px] font-semibold leading-tight text-amber-950 transition hover:bg-amber-400/35 active:scale-[0.98] dark:text-amber-50"
+                                    >
+                                      {t(TIME_OFF_LABEL[off.kind] ?? "Day off")}
+                                    </button>
+                                  ) : (
+                                    <div className="rounded-lg border border-dashed border-amber-500/70 bg-amber-400/20 px-2 py-1.5 text-center text-[12px] font-semibold leading-tight text-amber-950 dark:text-amber-50">
+                                      {t(TIME_OFF_LABEL[off.kind] ?? "Day off")}
+                                    </div>
+                                  ))}
                                 {cell.map((s) => {
                                   const marked = !!editing && (editing.isShiftMarked(s) || dayPicked);
                                   const Tag = person ? "button" : "div";

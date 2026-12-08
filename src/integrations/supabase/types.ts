@@ -2193,6 +2193,7 @@ export type Database = {
         Args: { _request: string; _start: string; _end: string; _kind: string; _note: string | null; _status: string }
         Returns: number
       }
+      remove_time_off_day: { Args: { _request: string; _day: string }; Returns: string | null }
       edit_trade: {
         Args: { _trade: string; _status: string }
         Returns: Database["public"]["Tables"]["shift_trades"]["Row"]
