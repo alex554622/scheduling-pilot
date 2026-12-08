@@ -114,6 +114,21 @@ export const billing: Record<string, string> = {
   "Fallback price (USD / month), for plans with no prices above":
     "Precio de respaldo (USD / mes), para planes sin precios arriba",
   "Included storage (GB)": "Almacenamiento incluido (GB)",
+  // Platform → plans
+  "Delete the {name} plan? This can't be undone.":
+    "¿Eliminar el plan {name}? No se puede deshacer.",
+  "Old plans, no longer sold ({n})": "Planes anteriores, ya no se venden ({n})",
+  "Kept for the companies still on them. Move those companies in the Storage Center, and pick a new trial plan below; then you can delete these.":
+    "Se conservan para las empresas que siguen en ellos. Cambia esas empresas en el Centro de almacenamiento y elige abajo un nuevo plan de prueba; después podrás eliminarlos.",
+  "1 company is on this plan": "1 empresa está en este plan",
+  "{n} companies are on this plan": "{n} empresas están en este plan",
+  "The free trial uses this plan": "La prueba gratis usa este plan",
+  "Trial plan": "Plan de prueba",
+  "Make this the recommended plan": "Hacer este el plan recomendado",
+  "Edit prices": "Editar precios",
+  "A new price applies to every company on this plan from its next invoice. Our terms promise 30 days' notice before a price goes up, so tell customers first.":
+    "Un precio nuevo aplica a todas las empresas en este plan desde su próxima factura. Nuestros términos prometen 30 días de aviso antes de subir un precio, así que avisa primero a los clientes.",
+
   // Storage Management Center
   "Storage Management Center": "Centro de almacenamiento",
   "Files each company stores against what its plan and add-ons allow, and moving companies onto the new plans.":

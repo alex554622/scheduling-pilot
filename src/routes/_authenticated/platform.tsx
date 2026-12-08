@@ -162,7 +162,7 @@ function PlatformPage() {
         </div>
       )}
 
-      <PlansPanel plans={plans} isLoading={plansQ.isLoading} />
+      <PlansPanel plans={plans} subs={subs} isLoading={plansQ.isLoading} />
 
       <StorageAddonsPanel />
 
@@ -205,12 +205,21 @@ function Metric({
 
 /* ------------------------------ pricing plans ------------------------------ */
 
-function PlansPanel({ plans, isLoading }: { plans: PlanRow[]; isLoading: boolean }) {
+function PlansPanel({ plans, subs, isLoading }: { plans: PlanRow[]; subs: SubRow[]; isLoading: boolean }) {
   const t = useT("admin");
   const qc = useQueryClient();
   const [editing, setEditing] = useState<PlanRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [showOld, setShowOld] = useState(false);
+  const trialQ = useQuery({ queryKey: ["app-settings", "trial"], queryFn: fetchTrialSettings });
+
+  // A plan that a company is on, or that the free trial hands out, can't be
+  // deleted: the company would be left with no plan and no features.
+  const companiesOn = (id: string) => subs.filter((x) => x.plan_id === id).length;
+  const isTrialPlan = (pl: PlanRow) => !!trialQ.data && pl.name.toLowerCase() === trialQ.data.plan.toLowerCase();
+  const current = plans.filter((pl) => !pl.is_legacy);
+  const old = plans.filter((pl) => pl.is_legacy);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["platform-plans"] });
@@ -300,47 +309,46 @@ function PlansPanel({ plans, isLoading }: { plans: PlanRow[]; isLoading: boolean
         ) : plans.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">{t("No plans defined.")}</p>
         ) : (
-          <ul className="divide-y divide-border">
-            {plans.map((p) => {
-              const features = Array.isArray(p.features) ? (p.features as string[]) : [];
-              return (
-                <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <p className="truncate text-sm font-medium text-foreground">{p.name}</p>
-                      {p.featured && (
-                        <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">{t("Popular")}</span>
-                      )}
-                      {p.is_legacy && (
-                        <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{t("Legacy")}</span>
-                      )}
-                      {!p.active && (
-                        <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{t("Hidden")}</span>
-                      )}
-                    </div>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {planPriceLine(p)} · {seatLine(p.max_employees)} · {p.storage_gb == null ? t("no storage set") : formatGB(Number(p.storage_gb))} · {features.length === 1 ? t("1 extra") : t("{n} extras", { n: features.length })}
+          <>
+            <ul className="divide-y divide-border">
+              {current.map((pl) => (
+                <PlanListRow key={pl.id} plan={pl} companies={companiesOn(pl.id)} trial={isTrialPlan(pl)}
+                  busy={feature.isPending || del.isPending}
+                  onFeature={() => feature.mutate(pl.id)}
+                  onEdit={() => { setErr(null); setEditing(pl); }}
+                  onDelete={() => {
+                    if (window.confirm(t("Delete the {name} plan? This can't be undone.", { name: pl.name }))) del.mutate(pl.id);
+                  }} />
+              ))}
+            </ul>
+
+            {old.length > 0 && (
+              <div className="mt-4 rounded-lg border border-border">
+                <button type="button" onClick={() => setShowOld((v) => !v)}
+                  className="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent">
+                  <span>{t("Old plans, no longer sold ({n})", { n: old.length })}</span>
+                  <span className="text-xs">{showOld ? t("Hide") : t("Show")}</span>
+                </button>
+                {showOld && (
+                  <div className="border-t border-border px-3">
+                    <p className="pt-2 text-xs text-muted-foreground">
+                      {t("Kept for the companies still on them. Move those companies in the Storage Center, and pick a new trial plan below; then you can delete these.")}
                     </p>
+                    <ul className="divide-y divide-border">
+                      {old.map((pl) => (
+                        <PlanListRow key={pl.id} plan={pl} companies={companiesOn(pl.id)} trial={isTrialPlan(pl)}
+                          busy={del.isPending}
+                          onEdit={() => { setErr(null); setEditing(pl); }}
+                          onDelete={() => {
+                            if (window.confirm(t("Delete the {name} plan? This can't be undone.", { name: pl.name }))) del.mutate(pl.id);
+                          }} />
+                      ))}
+                    </ul>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {!p.featured && (
-                      <Button variant="ghost" size="sm" title={t("Mark as the popular plan")}
-                        disabled={feature.isPending} onClick={() => feature.mutate(p.id)}>
-                        <Star className="h-4 w-4" />
-                      </Button>
-                    )}
-                    <Button variant="ghost" size="sm" onClick={() => { setErr(null); setEditing(p); }} aria-label={t("Edit {name}", { name: p.name })}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      disabled={del.isPending} onClick={() => del.mutate(p.id)} aria-label={t("Delete {name}", { name: p.name })}>
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                )}
+              </div>
+            )}
+          </>
         )}
         {err && <p className="mt-3 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>}
       </div>
@@ -355,6 +363,68 @@ function PlansPanel({ plans, isLoading }: { plans: PlanRow[]; isLoading: boolean
       />
     </div>
   );
+}
+
+function PlanListRow({
+  plan: p, companies, trial, busy, onFeature, onEdit, onDelete,
+}: {
+  plan: PlanRow; companies: number; trial: boolean; busy: boolean;
+  onFeature?: () => void; onEdit: () => void; onDelete: () => void;
+}) {
+  const t = useT("admin");
+  const inUse = companies > 0 || trial;
+  const reason = companies > 0
+    ? (companies === 1 ? t("1 company is on this plan") : t("{n} companies are on this plan", { n: companies }))
+    : trial ? t("The free trial uses this plan") : "";
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="truncate text-sm font-medium text-foreground">{p.name}</p>
+          {p.featured && (
+            <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">{t("Recommended")}</span>
+          )}
+          {!p.active && !p.is_legacy && (
+            <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{t("Hidden")}</span>
+          )}
+          {trial && (
+            <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{t("Trial plan")}</span>
+          )}
+        </div>
+        <p className="truncate text-xs text-muted-foreground">
+          {planPriceLine(p)} · {seatLine(p.max_employees)} · {p.storage_gb == null ? t("no storage set") : formatGB(Number(p.storage_gb))}
+          {" · "}{companies === 1 ? t("1 company") : t("{n} companies", { n: companies })}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {onFeature && !p.featured && p.active && (
+          <Button variant="ghost" size="sm" title={t("Make this the recommended plan")}
+            disabled={busy} onClick={onFeature}>
+            <Star className="h-4 w-4" />
+          </Button>
+        )}
+        <Button variant="outline" size="sm" onClick={onEdit}>
+          <Pencil className="mr-1.5 h-3.5 w-3.5" />{p.is_legacy ? t("Edit") : t("Edit prices")}
+        </Button>
+        <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+          disabled={busy || inUse} title={inUse ? reason : undefined}
+          onClick={onDelete} aria-label={t("Delete {name}", { name: p.name })}>
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+async function fetchTrialSettings() {
+  const { data, error } = await supabase
+    .from("app_settings").select("key, value").in("key", ["trial_days", "trial_plan"]);
+  if (error) throw error;
+  const byKey = new Map((data ?? []).map((r) => [r.key, r.value]));
+  return {
+    days: Number(byKey.get("trial_days") ?? 30),
+    plan: String(byKey.get("trial_plan") ?? "Enterprise"),
+  };
 }
 
 const PRICE_SLOTS = [
@@ -444,6 +514,11 @@ function PlanDialog({
               ))}
             </div>
             <p className="text-xs text-muted-foreground">{t("Blank means the plan isn’t sold that way. Annual is usually 10 × monthly (2 months free).")}</p>
+            {plan && (
+              <p className="rounded-md bg-warning/15 px-2 py-1.5 text-xs text-warning-foreground">
+                {t("A new price applies to every company on this plan from its next invoice. Our terms promise 30 days' notice before a price goes up, so tell customers first.")}
+              </p>
+            )}
             {usdMonthly == null && (
               <div className="space-y-1 pt-1">
                 <Label htmlFor="pl-price" className="text-xs text-muted-foreground">{t("Fallback price (USD / month), for plans with no prices above")}</Label>
@@ -654,16 +729,7 @@ function TrialSettingsPanel({ plans }: { plans: PlanRow[] }) {
 
   const q = useQuery({
     queryKey: ["app-settings", "trial"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("app_settings").select("key, value").in("key", ["trial_days", "trial_plan"]);
-      if (error) throw error;
-      const byKey = new Map((data ?? []).map((r) => [r.key, r.value]));
-      return {
-        days: Number(byKey.get("trial_days") ?? 30),
-        plan: String(byKey.get("trial_plan") ?? "Enterprise"),
-      };
-    },
+    queryFn: fetchTrialSettings,
   });
 
   useEffect(() => {
@@ -720,7 +786,7 @@ function TrialSettingsPanel({ plans }: { plans: PlanRow[] }) {
                 value={plan}
                 onChange={(e) => setPlan(e.target.value)}
               >
-                {plans.map((p) => (
+                {plans.filter((p) => !p.is_legacy || p.name === plan).map((p) => (
                   <option key={p.id} value={p.name}>{p.name}</option>
                 ))}
                 {/* Keep a saved value visible even if that plan was renamed. */}
