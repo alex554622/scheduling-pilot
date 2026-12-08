@@ -100,6 +100,8 @@ export interface PrintableTimecardProps {
   roundedActualMs: number | null;
   formatTime: (iso: string) => string;
   formatHours: (ms: number) => string;
+  /** The employee's e-signature for the period and when it was signed, ready to print. */
+  employeeSignature?: { image: string; signedAt: string } | null;
 }
 
 const HOUR_MS = 3_600_000;
@@ -139,6 +141,7 @@ export function PrintableTimecard({
   roundedActualMs,
   formatTime,
   formatHours,
+  employeeSignature = null,
 }: PrintableTimecardProps) {
   const t = useT("timecards");
   const lastDay = new Date(rangeEnd.getTime() - 86_400_000);
@@ -391,7 +394,7 @@ export function PrintableTimecard({
       )}
 
       <section className="mt-8 grid grid-cols-2 gap-10" data-print-keep>
-        <SignatureLine role={t("Employee signature")} />
+        <SignatureLine role={t("Employee signature")} signed={employeeSignature} />
         <SignatureLine role={t("Supervisor signature")} />
       </section>
 
@@ -468,14 +471,26 @@ function SummaryRow({
   );
 }
 
-function SignatureLine({ role }: { role: string }) {
+function SignatureLine({
+  role,
+  signed = null,
+}: {
+  role: string;
+  signed?: { image: string; signedAt: string } | null;
+}) {
   const t = useT("timecards");
   return (
     <div>
-      <div className="h-8 border-b border-black" />
+      <div className="flex h-12 items-end border-b border-black px-1">
+        {signed && <img src={signed.image} alt="" className="max-h-11 max-w-[70%] object-contain" />}
+      </div>
       <div className="mt-1 flex justify-between text-[9px] uppercase tracking-wider text-neutral-600">
         <span>{role}</span>
-        <span>{t("Date")}</span>
+        {signed ? (
+          <span className="normal-case tracking-normal text-black">{signed.signedAt}</span>
+        ) : (
+          <span>{t("Date")}</span>
+        )}
       </div>
     </div>
   );

@@ -674,4 +674,6 @@ export const people: Record<string, string> = {
   "Only an admin can change the list.": "Solo un administrador puede cambiar la lista.",
   "Type a name for the assignment.": "Escribe un nombre para la asignación.",
   "That assignment is already on the list.": "Esa asignación ya está en la lista.",
+  "Employees e-sign their time cards": "Los empleados firman electrónicamente sus tarjetas de tiempo",
+  "Each employee can review their own time card for a pay period and sign it with a finger, a pen, or the mouse, and save the signature to use again. The date and time of signing go on the card and the printout.": "Cada empleado puede revisar su propia tarjeta de tiempo de un período de pago y firmarla con el dedo, un lápiz óptico o el ratón, y guardar la firma para usarla de nuevo. La fecha y la hora de la firma aparecen en la tarjeta y en la impresión.",
 };
