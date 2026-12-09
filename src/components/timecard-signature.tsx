@@ -9,7 +9,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, KeyRound, Loader2, PenLine, RotateCcw, ShieldCheck, Trash2, Upload } from "lucide-react";
+import {
+  AlertTriangle,
+  Camera,
+  KeyRound,
+  Loader2,
+  PenLine,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -255,16 +265,18 @@ function SignDialog({
 }) {
   const t = useT("timecards");
   const qc = useQueryClient();
-  const [mode, setMode] = useState<"saved" | "draw" | "upload">("draw");
+  const [mode, setMode] = useState<"saved" | "draw" | "camera" | "upload">("draw");
   const [drawn, setDrawn] = useState<string | null>(null);
   const [uploaded, setUploaded] = useState<string | null>(null);
+  const [captured, setCaptured] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [agree, setAgree] = useState(false);
   const [pin, setPin] = useState("");
   const [pin2, setPin2] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const onFile = async (file: File | undefined) => {
+  /** A photo or scan, from a file or the camera: keep only the signature. */
+  const readPicture = async (file: File | undefined, set: (img: string | null) => void) => {
     if (!file) return;
     setErr(null);
     if (file.size > 20 * 1024 * 1024) {
@@ -273,10 +285,10 @@ function SignDialog({
     }
     setReading(true);
     try {
-      setUploaded(await extractSignature(file));
+      set(await extractSignature(file));
       setKeep(true);
     } catch (e) {
-      setUploaded(null);
+      set(null);
       setErr(
         (e as Error).message === "no-ink"
           ? t("We couldn't find a signature in that picture. Sign in dark ink on plain white paper and try again.")
@@ -287,6 +299,7 @@ function SignDialog({
       if (fileRef.current) fileRef.current.value = "";
     }
   };
+  const onFile = (file: File | undefined) => readPicture(file, setUploaded);
   const [keep, setKeep] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [padKey, setPadKey] = useState(0);
@@ -318,6 +331,7 @@ function SignDialog({
     setErr(null);
     setDrawn(null);
     setUploaded(null);
+    setCaptured(null);
     setAgree(false);
     setPin("");
     setPin2("");
@@ -339,6 +353,8 @@ function SignDialog({
   });
   const hasPin = !!pinQ.data?.has_pin;
   const pinOk = /^\d{4,6}$/.test(pin) && (hasPin || pin === pin2);
+  const picked =
+    mode === "saved" ? saved : mode === "upload" ? uploaded : mode === "camera" ? captured : drawn;
   useEffect(() => {
     if (open) {
       setMode(saved ? "saved" : "draw");
@@ -348,7 +364,7 @@ function SignDialog({
 
   const sign = useMutation({
     mutationFn: async () => {
-      const image = mode === "saved" ? saved : mode === "upload" ? uploaded : drawn;
+      const image = picked;
       if (!image) throw new Error(t("Please sign in the box first."));
       if (!agree) throw new Error(t("Please read and accept the electronic signature agreement."));
       const notSetUp = () =>
@@ -429,10 +445,11 @@ function SignDialog({
 
   const fmt = (d: Date) =>
     d.toLocaleDateString(localeTag(), { month: "short", day: "numeric", year: "numeric" });
-  const ready = mode === "saved" ? !!saved : mode === "upload" ? !!uploaded : !!drawn;
+  const ready = !!picked;
   const tabs: { id: typeof mode; label: string; icon: typeof PenLine }[] = [
     ...(saved ? [{ id: "saved" as const, label: t("Saved"), icon: ShieldCheck }] : []),
     { id: "draw", label: t("Draw"), icon: PenLine },
+    { id: "camera", label: t("Camera"), icon: Camera },
     { id: "upload", label: t("Upload"), icon: Upload },
   ];
   const saveBox = (
@@ -488,6 +505,39 @@ function SignDialog({
                 {t("Delete saved signature")}
               </button>
             </div>
+          </div>
+        ) : mode === "camera" ? (
+          <div className="space-y-2">
+            {captured ? (
+              <div className="flex h-40 items-center justify-center rounded-md border border-border bg-white">
+                <img src={captured} alt={t("Your signature")} className="max-h-32 max-w-[90%] object-contain" />
+              </div>
+            ) : (
+              <SignatureCamera
+                busy={reading}
+                onPhoto={(file) => readPicture(file, setCaptured)}
+                onError={setErr}
+              />
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="text-xs text-muted-foreground">
+                {t("Sign on plain white paper in dark ink, hold it inside the frame in good light, then take the photo.")}
+              </span>
+              {captured && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    setErr(null);
+                    setCaptured(null);
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {t("Retake")}
+                </button>
+              )}
+            </div>
+            {saveBox}
           </div>
         ) : mode === "upload" ? (
           <div className="space-y-2">
@@ -773,6 +823,158 @@ export function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) 
           {t("Sign here")}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Where the framing guide sits in the viewfinder, as fractions of the box. */
+const GUIDE = { left: 0.06, top: 0.2, width: 0.88, height: 0.6 };
+
+/**
+ * A live camera view (the back camera on a phone) with a frame to hold the
+ * signed paper in. The photo is cropped to the frame so the table and
+ * background are left out. Where the browser can't show live video (no camera
+ * permission, or an older phone), it falls back to the phone's own camera app.
+ */
+function SignatureCamera({
+  busy,
+  onPhoto,
+  onError,
+}: {
+  busy: boolean;
+  onPhoto: (file: File) => void;
+  onError: (msg: string | null) => void;
+}) {
+  const t = useT("timecards");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const fallbackRef = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState<"starting" | "live" | "fallback">("starting");
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let cancelled = false;
+    (async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setState("fallback");
+        return;
+      }
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false,
+        });
+        if (cancelled) {
+          s.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        stream = s;
+        const v = videoRef.current;
+        if (v) {
+          v.srcObject = s;
+          await v.play().catch(() => {});
+        }
+        setState("live");
+      } catch (e) {
+        if (cancelled) return;
+        setState("fallback");
+        const name = (e as DOMException).name;
+        if (name === "NotAllowedError" || name === "SecurityError") {
+          onError(t("Camera access was blocked. Allow the camera in your browser settings, or use the button below."));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      stream?.getTracks().forEach((tr) => tr.stop());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const snap = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) return;
+    onError(null);
+    // Map the guide (drawn over an object-cover video) back to video pixels.
+    const box = v.getBoundingClientRect();
+    const scale = Math.max(box.width / v.videoWidth, box.height / v.videoHeight);
+    const offX = (box.width - v.videoWidth * scale) / 2;
+    const offY = (box.height - v.videoHeight * scale) / 2;
+    const sx = Math.max(0, (GUIDE.left * box.width - offX) / scale);
+    const sy = Math.max(0, (GUIDE.top * box.height - offY) / scale);
+    const sw = Math.min(v.videoWidth - sx, (GUIDE.width * box.width) / scale);
+    const sh = Math.min(v.videoHeight - sy, (GUIDE.height * box.height) / scale);
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(sw));
+    c.height = Math.max(1, Math.round(sh));
+    c.getContext("2d")!.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    c.toBlob(
+      (blob) => {
+        if (blob) onPhoto(new File([blob], "signature.jpg", { type: "image/jpeg" }));
+      },
+      "image/jpeg",
+      0.92,
+    );
+  };
+
+  if (state === "fallback") {
+    return (
+      <>
+        <input
+          ref={fallbackRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) onPhoto(f);
+          }}
+        />
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => fallbackRef.current?.click()}
+          className="flex h-40 w-full flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-border bg-white text-sm text-neutral-500 hover:border-primary hover:text-primary"
+        >
+          {busy ? <Loader2 className="h-6 w-6 animate-spin" /> : <Camera className="h-6 w-6" />}
+          {busy ? t("Reading your signature…") : t("Take a photo of your signature")}
+        </button>
+      </>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="relative h-56 overflow-hidden rounded-md border border-border bg-black">
+        <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-cover" />
+        {/* The frame to hold the signature in; the rest is dimmed. */}
+        <div
+          className="pointer-events-none absolute rounded-md border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
+          style={{
+            left: `${GUIDE.left * 100}%`,
+            top: `${GUIDE.top * 100}%`,
+            width: `${GUIDE.width * 100}%`,
+            height: `${GUIDE.height * 100}%`,
+          }}
+        />
+        {state === "starting" && (
+          <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/80">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            {t("Starting camera…")}
+          </div>
+        )}
+        {busy && (
+          <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/50 text-sm text-white">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            {t("Reading your signature…")}
+          </div>
+        )}
+      </div>
+      <Button type="button" className="w-full" disabled={state !== "live" || busy} onClick={snap}>
+        <Camera className="mr-2 h-4 w-4" />
+        {t("Take photo")}
+      </Button>
     </div>
   );
 }
