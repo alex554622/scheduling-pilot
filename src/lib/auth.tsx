@@ -16,7 +16,12 @@ import { keepStorageOnDevice } from "@/lib/installed-app";
 import { releaseNativePush } from "@/lib/native/push";
 import { translate } from "@/lib/i18n";
 import { clearSignupIntent, readSignupIntent, saveSignupIntentError } from "@/lib/signup-intent";
-import { readRememberedCompany, rememberCompany, setActiveCompanyId } from "@/lib/active-company";
+import {
+  getActiveCompanyId,
+  readRememberedCompany,
+  rememberCompany,
+  setActiveCompanyId,
+} from "@/lib/active-company";
 import { endGhostPerson, isGhostingPerson } from "@/lib/ghost-person";
 
 export type AppRole = "super_admin" | "company_admin" | "supervisor" | "employee";
@@ -274,17 +279,25 @@ async function fetchContext(uid: string, email: string | null | undefined): Prom
     }
   }
 
-  // The selected company: this device's last pick, else the account's, else
-  // the first one — but only ever a company this person is active in.
+  // The selected company: the one this tab is already working in, else this
+  // device's last pick, else the account's, else the first one — but only ever
+  // a company this person is active in. The tab's own company comes first so
+  // that a reload (renaming the company, another tab signing in) never moves
+  // this tab to whatever another tab picked last.
   const active = memberships.filter((m) => m.status === "active");
+  const current = getActiveCompanyId();
   const remembered = readRememberedCompany(uid);
   const selected =
+    active.find((m) => m.companyId === current) ??
     active.find((m) => m.companyId === remembered) ??
     active.find((m) => m.companyId === prof?.company_id) ??
     active[0] ??
     null;
   setActiveCompanyId(selected?.companyId ?? null);
-  if (selected && selected.companyId !== prof?.company_id) {
+  // Only a tab opening fresh moves the account's default: a reload of a tab
+  // already working somewhere must not pull every other tab's live updates
+  // over to its company.
+  if (!current && selected && selected.companyId !== prof?.company_id) {
     // Keep the account's default in step, for realtime and new devices.
     void supabase.rpc("switch_company", { _company: selected.companyId });
   }
@@ -336,6 +349,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * someone who has one.
    */
   const contextFor = useRef<string | null>(null);
+  /** The company whose data is on screen and in the query cache. */
+  const shownCompany = useRef<string | null>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -361,6 +376,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsSuperAdmin(false);
       setLoadError(false);
       contextFor.current = null;
+      shownCompany.current = null;
       return true;
     }
 
@@ -386,6 +402,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     if (seq !== loadSeq.current) return false;
 
+    // Landing on a different company than the one on screen (the company was
+    // left or suspended, someone else signed in on this device): nothing read
+    // for the old one may be shown under the new one.
+    const nextCompany = ctx.company?.id ?? null;
+    if (contextFor.current !== null && (contextFor.current !== uid || shownCompany.current !== nextCompany)) {
+      await queryClient.cancelQueries();
+      queryClient.clear();
+      if (seq !== loadSeq.current) return false;
+    }
+    shownCompany.current = nextCompany;
+
     setLoadError(false);
     setIsSuperAdmin(ctx.isSuperAdmin);
     setGhost(ctx.ghost);
@@ -395,7 +422,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMemberships(ctx.memberships);
     contextFor.current = uid;
     return true;
-  }, []);
+  }, [queryClient]);
 
   /**
    * End the loading screen, but only for the load whose answer is now in
@@ -490,10 +517,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { error } = await supabase.rpc("switch_company", { _company: companyId });
       if (error) throw error;
       rememberCompany(uid, companyId);
-      // From here on every request is for the new company.
-      setActiveCompanyId(companyId);
-      await dropCompanyCache();
-      await loadContext(user ?? null);
+      // Hold the loading screen for the whole switch: the old company's page,
+      // with its roles, must not stay tappable while the new one loads, or a
+      // tap there would be filed under the new company.
+      setLoading(true);
+      try {
+        // From here on every request is for the new company.
+        setActiveCompanyId(companyId);
+        shownCompany.current = companyId;
+        await dropCompanyCache();
+        await loadContext(user ?? null);
+      } finally {
+        setLoading(false);
+      }
       void navigate({ to: "/dashboard" });
     },
     [user, company?.id, dropCompanyCache, loadContext, navigate],

@@ -6,6 +6,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { useMyPosition } from "@/lib/my-position";
 import { useAppRules } from "@/lib/app-rules";
 import { translateRuleMessage, useMemberRules } from "@/lib/team-rules";
 import { useScheduleMarks } from "@/lib/use-lateness";
@@ -280,6 +281,7 @@ function TimecardsPage() {
   const t = useT("timecards");
   const qc = useQueryClient();
   const { user, profile, company, primaryRole, loading } = useAuth();
+  const myPosition = useMyPosition();
   // Company-wide settings (the week start). Hours, rounding and overtime are
   // per person: their team's rules over these, through rulesFor().
   const rules = useAppRules();
@@ -1953,7 +1955,7 @@ function TimecardsPage() {
     viewing?.full_name ||
     user?.email ||
     t("Employee");
-  const employeePosition = isSelf ? profile?.position : viewing?.position;
+  const employeePosition = isSelf ? (myPosition ?? viewing?.position) : viewing?.position;
   // The printed header names the employee's company, which for a super admin is
   // whichever company the person they picked belongs to — not their own.
   const employeeCompanyName =

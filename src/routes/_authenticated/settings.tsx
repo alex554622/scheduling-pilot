@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth, ROLE_LABEL } from "@/lib/auth";
+import { useMyPosition } from "@/lib/my-position";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -158,6 +159,7 @@ function SettingsPage() {
 
 function AccountSettings() {
   const { user, profile, primaryRole, company, refresh, loading } = useAuth();
+  const myPosition = useMyPosition();
   const t = useT("shell");
   const [fullName, setFullName] = useState("");
   const [savedProfile, setSavedProfile] = useState(false);
@@ -360,7 +362,7 @@ function AccountSettings() {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="po">{t("Position")}</Label>
-            <Input id="po" value={profile?.position ?? ""} placeholder={t("No position set")} disabled />
+            <Input id="po" value={myPosition ?? ""} placeholder={t("No position set")} disabled />
             <p className="text-xs text-muted-foreground">
               {primaryRole === "company_admin" || primaryRole === "super_admin"
                 ? t("Set from Employees → Edit member, like everyone's.")
