@@ -560,14 +560,17 @@ function TimecardsPage() {
     : null;
 
   const punchesQ = useQuery<Punch[]>({
-    queryKey: ["timecards", targetUserId, rangeStart.toISOString(), rangeEnd.toISOString()],
-    enabled: !!targetUserId,
+    // Keyed and filtered by company: someone in two companies has a separate
+    // card in each, and a super admin's reads are not limited to one company.
+    queryKey: ["timecards", cardCompanyId, targetUserId, rangeStart.toISOString(), rangeEnd.toISOString()],
+    enabled: !!targetUserId && !!cardCompanyId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("time_punches")
         .select(
           "id, user_id, kind, at, distance_m, within_geofence, break_minutes, latitude, longitude, location_id, assignment",
         )
+        .eq("company_id", cardCompanyId!)
         .eq("user_id", targetUserId!)
         .gte("at", fetchFrom)
         .lt("at", fetchTo)
@@ -650,15 +653,17 @@ function TimecardsPage() {
     queryKey: [
       "timecards",
       "moves",
+      cardCompanyId,
       targetUserId,
       rangeStart.toISOString(),
       rangeEnd.toISOString(),
     ],
-    enabled: !!targetUserId,
+    enabled: !!targetUserId && !!cardCompanyId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("location_moves")
         .select("user_id, at, location_id")
+        .eq("company_id", cardCompanyId!)
         .eq("user_id", targetUserId!)
         .gte("at", fetchFrom)
         .lt("at", fetchTo)
@@ -1004,12 +1009,13 @@ function TimecardsPage() {
   // manager can read another person's punches, so this stays off for employees
   // rather than returning their own rows and reading as "nobody worked".
   const allQ = useQuery({
-    queryKey: ["timecards-all", rangeStart.toISOString(), rangeEnd.toISOString()],
-    enabled: viewingAll,
+    queryKey: ["timecards-all", company?.id, rangeStart.toISOString(), rangeEnd.toISOString()],
+    enabled: viewingAll && !!company?.id,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("time_punches")
         .select("id, user_id, kind, at, break_minutes, location_id")
+        .eq("company_id", company!.id)
         .gte("at", fetchFrom)
         .lt("at", fetchTo)
         .order("at", { ascending: true });
@@ -1019,12 +1025,13 @@ function TimecardsPage() {
   });
 
   const allMovesQ = useQuery<LocationMove[]>({
-    queryKey: ["timecards-all", "moves", rangeStart.toISOString(), rangeEnd.toISOString()],
-    enabled: viewingAll,
+    queryKey: ["timecards-all", "moves", company?.id, rangeStart.toISOString(), rangeEnd.toISOString()],
+    enabled: viewingAll && !!company?.id,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("location_moves")
         .select("user_id, at, location_id")
+        .eq("company_id", company!.id)
         .gte("at", fetchFrom)
         .lt("at", fetchTo)
         .order("at", { ascending: true });
@@ -1038,13 +1045,14 @@ function TimecardsPage() {
   // a clock-in near the edge of the period still finds its shift.
   const anyScheduleOT = viewingAll && roster.some((m) => rulesFor(m.id).schedule_overtime);
   const allShiftsQ = useQuery<ScheduledShift[]>({
-    queryKey: ["timecards-all", "shifts", rangeStart.toISOString(), rangeEnd.toISOString()],
-    enabled: anyScheduleOT,
+    queryKey: ["timecards-all", "shifts", company?.id, rangeStart.toISOString(), rangeEnd.toISOString()],
+    enabled: anyScheduleOT && !!company?.id,
     staleTime: 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("shifts")
         .select("id, employee_id, starts_at, ends_at, published")
+        .eq("company_id", company!.id)
         .eq("published", true)
         .lt("starts_at", addDays(rangeEnd, 1).toISOString())
         .gt("ends_at", addDays(rangeStart, -1).toISOString());

@@ -30,6 +30,11 @@ export interface ClipboardShift {
 export type ClipboardScope = "day" | "week" | "month" | "range" | "person";
 
 export interface ScheduleClipboard {
+  /**
+   * The company the shifts were copied from. A copy only pastes back into
+   * that company: its people, positions and names mean nothing anywhere else.
+   */
+  companyId: string;
   label: string;
   scope: ClipboardScope;
   /** Set when the copy was one person's shifts, so a paste can re-target it. */
@@ -120,13 +125,16 @@ export function dropDuplicates(rows: PasteRow[], existing: SourceShift[]): Paste
   );
 }
 
-export function readClipboard(): ScheduleClipboard | null {
+/** What was copied in `companyId`; nothing for a copy made in another company. */
+export function readClipboard(companyId: string): ScheduleClipboard | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ScheduleClipboard;
-    return Array.isArray(parsed?.shifts) ? parsed : null;
+    // Copies from before this check carry no company: treat them as foreign.
+    if (!parsed || parsed.companyId !== companyId) return null;
+    return Array.isArray(parsed.shifts) ? parsed : null;
   } catch {
     return null;
   }

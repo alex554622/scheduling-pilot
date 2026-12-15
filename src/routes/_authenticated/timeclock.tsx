@@ -63,6 +63,7 @@ function isNetworkError(e: unknown): boolean {
  */
 async function punchSavedSince(
   userId: string,
+  companyId: string,
   before: string | null,
 ): Promise<{ id: string; kind: string } | null> {
   for (const wait of [1500, 4000]) {
@@ -71,6 +72,7 @@ async function punchSavedSince(
       const { data, error } = await supabase
         .from("time_punches")
         .select("id, kind")
+        .eq("company_id", companyId)
         .eq("user_id", userId)
         .lte("at", new Date().toISOString())
         .order("at", { ascending: false })
@@ -205,14 +207,17 @@ function TimeclockPage() {
   });
 
   const recentQ = useQuery<Punch[]>({
-    queryKey: ["my-punches-recent", user?.id],
-    enabled: !!user?.id,
+    // Per company: clocking in at one company must never show here as being
+    // on the clock at another.
+    queryKey: ["my-punches-recent", user?.id, company?.id],
+    enabled: !!user?.id && !!company?.id,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("time_punches")
         .select(
           "id, kind, at, latitude, longitude, distance_m, within_geofence, break_minutes, location_id, assignment",
         )
+        .eq("company_id", company!.id)
         .eq("user_id", user!.id)
         // Only what has happened: a clock-out a manager set for later keeps
         // the person clocked in until its time comes.
@@ -574,7 +579,7 @@ function TimeclockPage() {
         // The request or its answer was lost ("Failed to fetch"): a busy server,
         // or the phone dropping signal. The punch may still have been saved, and
         // clock_punch toggles in/out, so a blind retry could undo it. Look first.
-        data = await punchSavedSince(user!.id, before);
+        data = await punchSavedSince(user!.id, company!.id, before);
         if (!data) throw e;
       }
       // Clocked in at a location they picked: file the shift there, over
