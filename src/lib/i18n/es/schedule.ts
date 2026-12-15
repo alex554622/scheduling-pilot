@@ -331,6 +331,8 @@ export const schedule: Record<string, string> = {
     "Un registro no puede estar en el futuro. Revisa la fecha y la hora.",
   "A clock-out can be set at most 24 hours ahead. Check the date and time.":
     "Una salida se puede fijar como máximo con 24 horas de anticipación. Revisa la fecha y la hora.",
+  "You are already clocked in.": "Ya marcaste tu entrada.",
+  "You are already clocked out.": "Ya marcaste tu salida.",
   "Clock-in": "Entrada",
   "Clock-out": "Salida",
   "Break{n} start": "Inicio del descanso{n}",
