@@ -94,13 +94,19 @@ export function usePositionRules() {
     queryKey: [POSITION_RULES_KEY, company?.id],
     enabled: !!company?.id,
     staleTime: 30_000,
-    retry: false,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("position_rules")
         .select("position_id, rules")
         .eq("company_id", company!.id);
-      if (error) return new Map<string, PositionRules>();
+      if (error) {
+        // Only a database without the table means "no position rules". Any
+        // other failure (a dropped connection) is thrown so it is retried:
+        // answering "none" used to drop everyone onto the company rules — the
+        // automatic meal break, rounding, overtime — until the next refetch.
+        if (error.code === "42P01" || error.code === "PGRST205") return new Map<string, PositionRules>();
+        throw error;
+      }
       return new Map(
         ((data ?? []) as unknown as PositionRow[]).map((r) => [r.position_id, r.rules ?? {}]),
       );
@@ -121,7 +127,12 @@ export function useMemberRules() {
     enabled: !!company?.id,
     staleTime: 30_000,
     queryFn: async () => {
-      const { data, error } = await supabase.from("company_members").select("id, position_id");
+      // This company's only: a super admin can read every company's members,
+      // and someone in two companies would otherwise get either position.
+      const { data, error } = await supabase
+        .from("company_members")
+        .select("id, position_id")
+        .eq("company_id", company!.id);
       if (error) throw error;
       return new Map((data ?? []).map((m) => [m.id, m.position_id] as const));
     },

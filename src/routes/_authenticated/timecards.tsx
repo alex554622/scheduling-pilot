@@ -78,7 +78,7 @@ import {
   autoMealRule,
   groupByShiftDay,
   MAX_SHIFT_MS,
-  MEAL_BREAK_MINUTES,
+  isMealBreak,
   punchesInPeriod,
   readBreak,
   roundPunches,
@@ -1442,13 +1442,15 @@ function TimecardsPage() {
         } else if (p.kind === "break_start") {
           if (openIn && !openBreak) {
             openBreak = p;
-            if ((p.break_minutes ?? MEAL_BREAK_MINUTES) >= MEAL_BREAK_MINUTES) mealPunched = true;
+            if (isMealBreak(p.break_minutes, null)) mealPunched = true;
           }
         } else if (p.kind === "break_end") {
           if (openBreak) {
+            const elapsed = new Date(p.at).getTime() - new Date(openBreak.at).getTime();
+            if (isMealBreak(openBreak.break_minutes, elapsed)) mealPunched = true;
             // One rule, one place: the same reading the roster-wide totals use.
             const read = readBreak(
-              new Date(p.at).getTime() - new Date(openBreak.at).getTime(),
+              elapsed,
               openBreak.break_minutes,
               cardRules.cap_break_to_length,
               paidMeals,

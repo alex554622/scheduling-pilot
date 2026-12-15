@@ -451,6 +451,38 @@ t = totalsByPerson(
   0, true, [], undefined, () => meal,
 ).get("a")!;
 eq("a paid 10 is not a meal break", t.autoMealMs / MINUTE, 30);
+// A break with no length on it: added on the card without one, or from an old
+// app build. Judged by how long it lasted, not assumed to be a meal.
+t = totalsByPerson(
+  [
+    punch("a", "in", 3, 8),
+    punch("a", "break_start", 3, 10, 0, null),
+    punch("a", "break_end", 3, 10, 5),
+    punch("a", "out", 3, 16),
+  ],
+  0, true, [], undefined, () => meal,
+).get("a")!;
+eq("a 5-minute break with no length keeps the meal break", t.autoMealMs / MINUTE, 30);
+t = totalsByPerson(
+  [
+    punch("a", "in", 3, 8),
+    punch("a", "break_start", 3, 12, 0, null),
+    punch("a", "break_end", 3, 12, 45),
+    punch("a", "out", 3, 16),
+  ],
+  0, true, [], undefined, () => meal,
+).get("a")!;
+eq("a 45-minute break with no length is the meal break", [t.autoMealMs, t.unpaidMs / MINUTE], [0, 45]);
+t = totalsByPerson(
+  [
+    punch("a", "in", 3, 8),
+    punch("a", "break_start", 3, 12, 0, 30),
+    punch("a", "break_end", 3, 12, 20),
+    punch("a", "out", 3, 16),
+  ],
+  0, true, [], undefined, () => meal,
+).get("a")!;
+eq("a picked 30 cut short still counts as the meal", t.autoMealMs, 0);
 t = totalsByPerson(eight, 0, true, [], undefined, () => meal, (id) => (id === "in-1" ? 0 : null)).get("a")!;
 eq("a correction to 0 removes it", [t.workedMs / HOUR, t.autoMealMs], [8, 0]);
 t = totalsByPerson(eight, 0, true, [], undefined, () => meal, () => 15).get("a")!;
