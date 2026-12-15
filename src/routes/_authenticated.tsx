@@ -176,6 +176,46 @@ const COLLAPSE_KEY = "ps-sidebar-collapsed";
  * clear by itself, but if a phone still sits here (a stuck browser lock, a tab
  * woken from sleep), offer a reload rather than a dead end.
  */
+/**
+ * How far this device's clock is from the server's, in seconds, judged by
+ * when the sign-in token was issued. Null when there is nothing to judge by.
+ */
+function clockSkewSeconds(accessToken: string | undefined): number | null {
+  if (!accessToken) return null;
+  try {
+    const part = accessToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { iat } = JSON.parse(atob(part)) as { iat?: number };
+    return typeof iat === "number" ? Date.now() / 1000 - iat : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A computer whose clock is hours off sees every sign-in token as expired and
+ * renews it on every request, which makes the whole app slow. Nothing in the
+ * app can fix the clock, so say so plainly.
+ */
+function ClockWarning() {
+  const t = useT("shell");
+  const { session } = useAuth();
+  const skew = clockSkewSeconds(session?.access_token);
+  // A token can be up to an hour old when this renders, so only a gap no
+  // fresh-or-hour-old token explains counts as a wrong clock.
+  if (skew === null || (skew > -300 && skew < 3600 + 300)) return null;
+  return (
+    <div
+      data-print-hide
+      role="alert"
+      className="border-b border-destructive/40 bg-destructive/10 px-4 py-2.5 text-center text-sm text-foreground md:px-8"
+    >
+      {t(
+        "This computer's clock or time zone is wrong, which makes the app slow and can stop it loading. Turn on “Set time automatically” and “Set time zone automatically” in your device's date and time settings, then reload.",
+      )}
+    </div>
+  );
+}
+
 function LoadingScreen() {
   const t = useT("shell");
   const [slow, setSlow] = useState(false);
@@ -185,6 +225,9 @@ function LoadingScreen() {
   }, []);
   return (
     <div className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">
+      <div className="fixed inset-x-0 top-0">
+        <ClockWarning />
+      </div>
       <div className="flex flex-col items-center gap-3 text-center">
         <span>{t("Loading…")}</span>
         {slow && (
@@ -792,6 +835,7 @@ function AuthLayout() {
             <NotificationsBell />
           </div>
         </header>
+        <ClockWarning />
         {ghostPerson && (
           <div
             data-print-hide

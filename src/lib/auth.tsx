@@ -362,10 +362,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * last used to overwrite the right answer with a stale one.
    */
   const loadSeq = useRef(0);
+  /** Whose context the newest load is reading. */
+  const loadingFor = useRef<string | null>(null);
 
   const loadContext = useCallback(async (authUser: Pick<User, "id" | "email"> | null): Promise<boolean> => {
     const seq = ++loadSeq.current;
     const uid = authUser?.id ?? null;
+    loadingFor.current = uid;
     if (!uid) {
       setActiveCompanyId(null);
       setProfile(null);
@@ -443,9 +446,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     keepStorageOnDevice();
 
     // CRITICAL: subscribe BEFORE getSession so we never miss the initial event.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, s) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
       setUser(s?.user ?? null);
+      // A fresh token for the person already loaded (or being loaded) changes
+      // nothing about who they are. Starting another load here used to cancel
+      // the one in flight, and on a computer whose clock is wrong every token
+      // looks expired, so it refreshes on every request: each refresh cancelled
+      // the load before it finished, and the app sat on "Loading…" forever.
+      const uid = s?.user?.id ?? null;
+      if (event === "TOKEN_REFRESHED" && uid && (uid === contextFor.current || uid === loadingFor.current)) {
+        return;
+      }
       // Someone new is signing in (or out): hold the app on its loading screen
       // until their context arrives, rather than letting the layout decide what
       // to show from the previous user's — or nobody's — profile. A token
