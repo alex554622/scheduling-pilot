@@ -7,6 +7,8 @@ export const shell: Record<string, string> = {
   "Loading…": "Cargando…",
   "This is taking longer than usual.": "Esto está tardando más de lo normal.",
   "Reload": "Recargar",
+  "This computer's clock or time zone is wrong, which makes the app slow and can stop it loading. Turn on “Set time automatically” and “Set time zone automatically” in your device's date and time settings, then reload.":
+    "El reloj o la zona horaria de este equipo es incorrecto, lo que hace que la aplicación vaya lenta y puede impedir que cargue. Activa “Establecer la hora automáticamente” y “Establecer la zona horaria automáticamente” en la configuración de fecha y hora de tu dispositivo y vuelve a cargar.",
   "Awaiting approval": "Esperando aprobación",
   "Registration not approved": "Registro no aprobado",
   "Account {status}": "Cuenta {status}",
