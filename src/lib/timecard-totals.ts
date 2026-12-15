@@ -149,6 +149,22 @@ export function autoMealRule(rules: {
 export const MEAL_BREAK_MINUTES = 30;
 
 /**
+ * Whether a punched break was a meal break, which means no automatic meal
+ * break on top of it. Judged by the length picked when it started; a break
+ * with no length on it (one a manager added on the card without picking one,
+ * or one from an old app build) by how long it actually lasted.
+ *
+ * Those used to count as meal breaks whatever their length, so a 5-minute
+ * break added on the card cancelled the whole shift's automatic meal break.
+ *
+ * @param elapsedMs how long the break ran; null while it is still open.
+ */
+export function isMealBreak(pickedMinutes: number | null | undefined, elapsedMs: number | null): boolean {
+  if (pickedMinutes != null) return pickedMinutes >= MEAL_BREAK_MINUTES;
+  return elapsedMs != null && elapsedMs >= MEAL_BREAK_MINUTES * 60_000;
+}
+
+/**
  * What the automatic meal break takes off one finished shift.
  *
  *  - An admin's or supervisor's correction wins: `overrideMinutes` is what
@@ -565,12 +581,14 @@ export function totalsByPerson(
         } else if (p.kind === "break_start") {
           if (openIn && !openBreak) {
             openBreak = p;
-            if ((p.break_minutes ?? MEAL_BREAK_MINUTES) >= MEAL_BREAK_MINUTES) mealPunched = true;
+            if (isMealBreak(p.break_minutes, null)) mealPunched = true;
           }
         } else if (p.kind === "break_end") {
           if (openBreak) {
+            const elapsed = new Date(p.at).getTime() - new Date(openBreak.at).getTime();
+            if (isMealBreak(openBreak.break_minutes, elapsed)) mealPunched = true;
             const read = readBreak(
-              new Date(p.at).getTime() - new Date(openBreak.at).getTime(),
+              elapsed,
               openBreak.break_minutes,
               capBreaks,
               paidMeals,
