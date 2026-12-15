@@ -567,10 +567,13 @@ function TimeclockPage() {
       const before = lastPunch?.id ?? null;
       let data: { id: string; kind: string } | null;
       try {
+        // Say which button this is. The server refuses it when the person is
+        // already in that state, instead of flipping them the other way.
         const res = await supabase.rpc("clock_punch", {
           _lat: coords?.lat ?? null,
           _lng: coords?.lng ?? null,
           _accuracy: coords?.acc,
+          _kind: nextKind,
         });
         if (res.error) throw res.error;
         data = res.data;
@@ -625,6 +628,11 @@ function TimeclockPage() {
     },
     onError: (e: Error) => {
       const msg = e?.message ?? "";
+      // "Already clocked in/out": this screen was behind. Show the real state.
+      if (/already clocked (in|out)/i.test(msg)) {
+        qc.invalidateQueries({ queryKey: ["my-punches-recent"] });
+        qc.invalidateQueries({ queryKey: ["today-punches"] });
+      }
       if (msg.includes("GPS_GRACE_EXPIRED")) {
         qc.invalidateQueries({ queryKey: ["my-gps-grace"] });
         setFlash({ kind: "err", msg: t(GPS_BLOCKED_MSG) });

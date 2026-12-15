@@ -337,7 +337,7 @@ function SharedClockInPage() {
     return () => clearInterval(id);
   }, [slideshowOn, idle, busy, deviceError, idleMs, reset]);
 
-  async function punch(action: "clock" | "break", minutes?: number) {
+  async function punch(action: "clock_in" | "clock_out" | "break", minutes?: number) {
     if (!person) return;
     setBusy(true);
     setError(null);
@@ -418,14 +418,14 @@ function SharedClockInPage() {
 
           <div className="mt-8 space-y-3">
             {person.state === "out" && (
-              <BigButton onClick={() => void punch("clock")} disabled={busy} tone="go">
+              <BigButton onClick={() => void punch("clock_in")} disabled={busy} tone="go">
                 <LogIn className="h-7 w-7" /> {t("Clock in")}
               </BigButton>
             )}
 
             {person.state === "in" && (
               <>
-                <BigButton onClick={() => void punch("clock")} disabled={busy} tone="stop">
+                <BigButton onClick={() => void punch("clock_out")} disabled={busy} tone="stop">
                   <LogOut className="h-7 w-7" /> {t("Clock out")}
                 </BigButton>
                 <div className="grid grid-cols-3 gap-3">

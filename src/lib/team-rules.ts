@@ -194,6 +194,8 @@ export function translateRuleMessage(msg: string | undefined | null): string | u
     "Answer this request with Approve or Deny on the Time off page.",
     "A punch can't be in the future. Check the date and time.",
     "A clock-out can be set at most 24 hours ahead. Check the date and time.",
+    "You are already clocked in.",
+    "You are already clocked out.",
   ]) {
     if (msg.includes(known)) return translate(known);
   }
