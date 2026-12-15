@@ -74,9 +74,9 @@ export function ScheduleCopyPaste({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setClip(readClipboard());
-    return subscribeClipboard(() => setClip(readClipboard()));
-  }, []);
+    setClip(readClipboard(companyId));
+    return subscribeClipboard(() => setClip(readClipboard(companyId)));
+  }, [companyId]);
 
   useEffect(() => setTarget(rangeStart), [rangeStart]);
 
@@ -87,6 +87,7 @@ export function ScheduleCopyPaste({
         ? rangeLabel
         : `${members.find((m) => m.id === who)?.full_name ?? t("One person")} · ${rangeLabel}`;
     writeClipboard({
+      companyId,
       label,
       scope: who === "all" ? scope : "person",
       singleEmployee: who === "all" ? null : who,

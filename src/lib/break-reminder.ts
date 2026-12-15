@@ -53,7 +53,7 @@ type LastPunch = {
 };
 
 export function useBreakReminder(): void {
-  const { user } = useAuth();
+  const { user, company } = useAuth();
   const qc = useQueryClient();
   const { wants, prefs } = useNotificationPrefs();
   // Whether this company is approved for the recorded alert on this one
@@ -64,13 +64,14 @@ export function useBreakReminder(): void {
   const announced = useRef<string | null>(null);
 
   const lastQ = useQuery({
-    queryKey: ["last-punch", user?.id],
-    enabled: !!user,
+    // Per company: a break at one company is not a break at another.
+    queryKey: ["last-punch", user?.id, company?.id],
+    enabled: !!user && !!company?.id,
     queryFn: async () => {
-      // RLS keeps this to the signed-in person's own punches.
       const { data, error } = await supabase
         .from("time_punches")
         .select("id, kind, at, break_minutes")
+        .eq("company_id", company!.id)
         .eq("user_id", user!.id)
         // Not a clock-out a manager set for later: it hasn't happened yet.
         .lte("at", new Date().toISOString())

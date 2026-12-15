@@ -89,6 +89,7 @@ export function CopyLastWeekButton({
       const [lastWeek, thisWeek] = await Promise.all([read(source), read(target)]);
 
       const clip: ScheduleClipboard = {
+        companyId,
         label: translate("last week"),
         scope: "week",
         singleEmployee: null,
