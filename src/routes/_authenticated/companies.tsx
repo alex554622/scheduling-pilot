@@ -132,11 +132,16 @@ interface AccountRow {
   roles: string[];
 }
 
-/** The profile columns `admin_accounts()` does not carry. */
+/** What `admin_accounts()` does not carry: the phone (from the profile) and the
+ * title and code, which belong to each company membership, not the profile. */
 interface ProfileExtra {
   id: string;
-  position: string | null;
   phone: string | null;
+}
+interface MembershipExtra {
+  user_id: string;
+  company_id: string;
+  position: string | null;
   employee_code: string | null;
 }
 
@@ -301,11 +306,21 @@ function CompaniesPage() {
     queryKey: ["companies-people"],
     enabled: isSuper,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("id, position, phone, employee_code");
+      const { data, error } = await supabase.from("profiles").select("id, phone");
       if (error) throw error;
       return (data ?? []) as ProfileExtra[];
+    },
+  });
+
+  const membershipsQ = useQuery({
+    queryKey: ["companies-people", "memberships"],
+    enabled: isSuper,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("company_memberships")
+        .select("user_id, company_id, position, employee_code");
+      if (error) throw error;
+      return (data ?? []) as MembershipExtra[];
     },
   });
 
@@ -333,12 +348,16 @@ function CompaniesPage() {
   /** Everyone, filed under the company they are in and the one they asked to join. */
   const people = useMemo(() => {
     const extra = new Map((profilesQ.data ?? []).map((p) => [p.id, p]));
+    const membership = new Map(
+      (membershipsQ.data ?? []).map((m) => [`${m.user_id}|${m.company_id}`, m]),
+    );
     const members = new Map<string, Member[]>();
     const joins = new Map<string, Member[]>();
     const names = new Map<string, string>();
     let unplaced = 0;
     for (const a of accountsQ.data ?? []) {
       const p = extra.get(a.user_id);
+      const ms = a.company_id ? membership.get(`${a.user_id}|${a.company_id}`) : undefined;
       const m: Member = {
         id: a.user_id,
         full_name: a.full_name || t("Unnamed"),
@@ -348,9 +367,9 @@ function CompaniesPage() {
         created_at: a.created_at,
         is_active: a.is_active,
         roles: a.roles.filter((r): r is AppRole => r in ROLE_LABEL),
-        position: p?.position ?? null,
+        position: ms?.position ?? null,
         phone: p?.phone ?? null,
-        employee_code: p?.employee_code ?? null,
+        employee_code: ms?.employee_code ?? null,
       };
       names.set(a.user_id, a.full_name || a.email || t("Unknown"));
       if (a.company_id) push(members, a.company_id, m);
@@ -359,7 +378,7 @@ function CompaniesPage() {
     }
     for (const list of members.values()) list.sort(byRank);
     return { members, joins, names, unplaced };
-  }, [accountsQ.data, profilesQ.data, t]);
+  }, [accountsQ.data, profilesQ.data, membershipsQ.data, t]);
 
   if (loading || !isSuper) return <div className="text-sm text-muted-foreground">{t("Loading…")}</div>;
 
