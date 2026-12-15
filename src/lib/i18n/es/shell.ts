@@ -5,6 +5,8 @@ export const shell: Record<string, string> = {
   "Ask a company admin to upgrade your subscription.": "Pide a un administrador de la empresa que mejore la suscripción.",
   "See plans": "Ver planes",
   "Loading…": "Cargando…",
+  "This is taking longer than usual.": "Esto está tardando más de lo normal.",
+  "Reload": "Recargar",
   "Awaiting approval": "Esperando aprobación",
   "Registration not approved": "Registro no aprobado",
   "Account {status}": "Cuenta {status}",

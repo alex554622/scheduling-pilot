@@ -171,6 +171,38 @@ const NAV: NavItem[] = [
 const COLLAPSE_KEY = "ps-sidebar-collapsed";
 
 /** Shown in place of a page the company's plan doesn't include. */
+/**
+ * The loading screen, with a way out. Requests time out now, so this should
+ * clear by itself, but if a phone still sits here (a stuck browser lock, a tab
+ * woken from sleep), offer a reload rather than a dead end.
+ */
+function LoadingScreen() {
+  const t = useT("shell");
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 20_000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <div className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <span>{t("Loading…")}</span>
+        {slow && (
+          <>
+            <span>{t("This is taking longer than usual.")}</span>
+            <button
+              onClick={() => window.location.reload()}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              {t("Reload")}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function PlanLocked({ capability, isAdmin }: { capability: CapabilityKey; isAdmin: boolean }) {
   const t = useT("shell");
   const label = CAPABILITY_LABELS.find((c) => c.key === capability)?.label ?? "This feature";
@@ -413,13 +445,7 @@ function AuthLayout() {
     };
   }, [loadError, refresh]);
 
-  if (loading || !user || passwordQ.isLoading) {
-    return (
-      <div className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">
-        {t("Loading…")}
-      </div>
-    );
-  }
+  if (loading || !user || passwordQ.isLoading) return <LoadingScreen />;
 
   // Before any gate below: they all decide from the profile, and with the
   // server unreachable there is no profile to decide from — only the join-code
