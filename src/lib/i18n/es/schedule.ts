@@ -181,7 +181,6 @@ export const schedule: Record<string, string> = {
   "Next week →": "Semana siguiente →",
   "Hours": "Horas",
   "Week total": "Total semanal",
-  "Total scheduled": "Total programado",
   "{n} h": "{n} h",
   "Published": "Publicados",
   "My shifts": "Mis turnos",
