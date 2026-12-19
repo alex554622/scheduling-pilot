@@ -53,6 +53,7 @@ import { CopyLastWeekButton } from "@/components/copy-last-week";
 import { ApplyToManyDialog, ShiftTemplatesBar, sourceSummary } from "@/components/shift-templates";
 import { shiftFromSource, sourceFromShift, type PasteSource } from "@/lib/paste-source";
 import { ScheduleGrid } from "@/components/schedule-grid";
+import { formatHours, scheduledMinutes } from "@/lib/scheduled-hours";
 import { sheetLegend, sheetTime, shortName } from "@/lib/sheet-format";
 import {
   DropdownMenu,
@@ -864,6 +865,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         view={effectiveView}
         setView={setView}
         canEdit={canEdit && !readOnlyAll}
+        showTotals={!readOnlyAll}
         departmentPicker={departmentPicker}
         readOnlyReason={
           readOnlyAll ? t("View only. Pick one of your own departments to make changes.") : undefined
@@ -974,10 +976,7 @@ function EmployeeView({
   // periods), the same ones the timecards use.
   const { week_start_day: weekStartDay, pay_period_week1: week1 } = useAppRules();
   const tag = useLocaleTag();
-  const totalMin = shifts.reduce(
-    (s, sh) => s + (new Date(sh.ends_at).getTime() - new Date(sh.starts_at).getTime()) / 60000,
-    0,
-  );
+  const totalMin = scheduledMinutes(shifts);
   /**
    * The posted schedule, as weeks of days. Reads like the sheet on the wall,
    * except the wall holds every week that has been put up rather than the one
@@ -1237,6 +1236,12 @@ interface BuilderProps {
   departmentPicker?: DepartmentPicker;
   /** Why the grid is read-only, when it is only because of the department picked. */
   readOnlyReason?: string;
+  /**
+   * Add up scheduled hours. Off while a supervisor looks at departments they
+   * don't run: those hours aren't theirs in Reports either, and the drafts
+   * held back from them would make the totals wrong.
+   */
+  showTotals: boolean;
   isLoading: boolean;
 }
 
@@ -1458,17 +1463,13 @@ function ScheduleBuilder(props: BuilderProps) {
             draft: !s.published,
           })),
       }));
-      const hours = shifts.reduce(
-        (sum, s) => sum + hoursBetween(new Date(s.starts_at), new Date(s.ends_at)),
-        0,
-      );
       await downloadSchedulePdf({
         companyName,
         rangeLabel,
         viewLabel: t(VIEW_LABEL[view]),
         days: pdfDays,
         totalShifts: shifts.length,
-        totalHours: hours.toFixed(1),
+        totalHours: formatHours(scheduledMinutes(shifts)),
       });
     } finally {
       setSavingPdf(false);
@@ -1741,6 +1742,7 @@ function ScheduleBuilder(props: BuilderProps) {
                 : "Week of"
           }
           showDrafts
+          showTotals={props.showTotals}
           people={members.map((m) => m.id)}
           groups={groups?.map((g) => ({
             id: g.id,
@@ -1823,6 +1825,7 @@ function DayView({
   timeOff,
   days,
   canEdit,
+  showTotals,
   isLoading,
   onEdit,
   onTimeOff,
@@ -1855,6 +1858,7 @@ function DayView({
           {shifts.length === 1
             ? t("1 shift scheduled")
             : t("{n} shifts scheduled", { n: shifts.length })}
+          {showTotals && ` · ${t("{n} h", { n: formatHours(scheduledMinutes(shifts)) })}`}
         </p>
       </div>
       <ul className="divide-y divide-border">
@@ -1895,6 +1899,11 @@ function DayView({
                     </p>
                     {m.position && (
                       <p className="truncate text-xs text-muted-foreground">{m.position}</p>
+                    )}
+                    {showTotals && mine.length > 0 && (
+                      <p className="text-xs font-semibold tabular-nums text-foreground">
+                        {t("{n} h", { n: formatHours(scheduledMinutes(mine)) })}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -1988,6 +1997,7 @@ function MonthView({
   timeOff,
   anchor,
   canEdit,
+  showTotals,
   isLoading,
   onEdit,
   members,
@@ -2023,6 +2033,14 @@ function MonthView({
 
   return (
     <div className="rounded-xl border border-border bg-card shadow-[var(--shadow-card)]">
+      {showTotals && (
+        <p className="border-b border-border px-4 py-3 text-sm text-muted-foreground">
+          {t("Total scheduled")}:{" "}
+          <span className="font-semibold tabular-nums text-foreground">
+            {t("{n} h", { n: formatHours(scheduledMinutes(shifts)) })}
+          </span>
+        </p>
+      )}
       <div className="grid grid-cols-7 border-b border-border bg-secondary/40 text-center text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         {weekdayLabels(weekStartDay).map((d) => (
           <div key={d} className="px-1 py-2">

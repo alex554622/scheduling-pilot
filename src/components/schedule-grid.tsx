@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ClipboardPaste, Maximize2, Minimize2, Plus } from "lucide-react";
 import { compareByLastName } from "@/lib/names";
 import { useT, useLocaleTag } from "@/lib/i18n";
+import { formatHours, scheduledMinutes } from "@/lib/scheduled-hours";
 import { sheetLegend, sheetTime, shortName } from "@/lib/sheet-format";
 
 /**
@@ -117,7 +118,14 @@ export function ScheduleGrid({
   isLoading = false,
   subtitleOf,
   editing,
+  showTotals = false,
 }: {
+  /**
+   * Scheduled hours: each person's under their name and at the end of each
+   * week, and everyone's along the bottom. A manager's view only; the posted
+   * schedule employees see does not add up their coworkers' hours.
+   */
+  showTotals?: boolean;
   /** Shown in place of the rows while the roster is still loading. */
   isLoading?: boolean;
   /** A second line under each name, e.g. their position. */
@@ -156,6 +164,14 @@ export function ScheduleGrid({
   const today = new Date();
   // Two weeks across: shorter headings and narrower days.
   const wide = days.length > 7;
+  // Each week's total sits after its last day: one such column, or two.
+  const endsWeek = (i: number) => showTotals && i % 7 === 6;
+  const weekEnding = (i: number) => days.slice(i - 6, i + 1);
+  const totalColumns = showTotals ? Math.floor(days.length / 7) : 0;
+  const hoursOn = (list: GridShift[], on: Date[]) =>
+    formatHours(
+      scheduledMinutes(list.filter((s) => on.some((d) => sameDay(new Date(s.starts_at), d)))),
+    );
   // Full screen: the sheet covers the whole window, page and menu hidden
   // behind it, until Exit full screen or Esc puts it back in the page.
   const [full, setFull] = useState(false);
@@ -231,6 +247,7 @@ export function ScheduleGrid({
     }
     return { rows, legend, sections };
   }, [shifts, days, nameOf, selfId, showDrafts, timeOff, groups, people, t]);
+  const allShifts = rows.flatMap((r) => r.shifts);
 
   return (
     <div
@@ -250,7 +267,9 @@ export function ScheduleGrid({
         }}
       />
 
-      <div className={`relative bg-white/55 backdrop-blur-xl dark:bg-slate-950/45${full ? " flex h-full flex-col" : ""}`}>
+      <div
+        className={`relative bg-white/55 backdrop-blur-xl dark:bg-slate-950/45${full ? " flex h-full flex-col" : ""}`}
+      >
         {/* The sheet's own heading: the week on the left, the company on the right. */}
         <div className="flex flex-wrap items-end justify-between gap-2 px-4 pb-3 pt-4 sm:px-5">
           <div>
@@ -268,7 +287,9 @@ export function ScheduleGrid({
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300/70 bg-white/70 px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:bg-white dark:border-white/15 dark:bg-slate-900/60 dark:text-slate-200 dark:hover:bg-slate-900"
             >
               {full ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">{full ? t("Exit full screen") : t("Full screen")}</span>
+              <span className="hidden sm:inline">
+                {full ? t("Exit full screen") : t("Full screen")}
+              </span>
             </button>
           </div>
         </div>
@@ -281,10 +302,18 @@ export function ScheduleGrid({
           // Scrolls both ways inside its own frame, so the day headings stay
           // on top while you scroll down and the names stay on the left while
           // you scroll across — on a phone or tablet as on a desk.
-          <div className={full ? "min-h-0 flex-1 overflow-auto overscroll-contain" : "max-h-[calc(100dvh-9rem)] overflow-auto overscroll-contain"}>
+          <div
+            className={
+              full
+                ? "min-h-0 flex-1 overflow-auto overscroll-contain"
+                : "max-h-[calc(100dvh-9rem)] overflow-auto overscroll-contain"
+            }
+          >
             <table
               className="w-full border-separate border-spacing-0 text-left"
-              style={{ minWidth: `${(wide ? 120 : 150) + days.length * (wide ? 92 : 102)}px` }}
+              style={{
+                minWidth: `${(wide ? 120 : 150) + days.length * (wide ? 92 : 102) + totalColumns * 76}px`,
+              }}
             >
               <thead>
                 <tr>
@@ -314,27 +343,38 @@ export function ScheduleGrid({
                       </>
                     );
                     return (
-                      <th
-                        key={d.toDateString()}
-                        className={`sticky top-0 z-20 px-2 py-2.5 text-center backdrop-blur-md ${
-                          isToday ? "bg-primary text-white" : "bg-slate-800/95 text-white"
-                        } ${wide && i === 7 ? "border-l-2 border-primary" : ""} ${
-                          picked ? "ring-2 ring-inset ring-amber-300" : ""
-                        }`}
-                      >
-                        {editing?.picking ? (
-                          <button
-                            type="button"
-                            onClick={() => editing.onDayHeader(d)}
-                            title={t("Click to pick this whole day")}
-                            className="w-full"
-                          >
-                            {heading}
-                          </button>
-                        ) : (
-                          heading
+                      <Fragment key={d.toDateString()}>
+                        <th
+                          className={`sticky top-0 z-20 px-2 py-2.5 text-center backdrop-blur-md ${
+                            isToday ? "bg-primary text-white" : "bg-slate-800/95 text-white"
+                          } ${wide && i === 7 ? "border-l-2 border-primary" : ""} ${
+                            picked ? "ring-2 ring-inset ring-amber-300" : ""
+                          }`}
+                        >
+                          {editing?.picking ? (
+                            <button
+                              type="button"
+                              onClick={() => editing.onDayHeader(d)}
+                              title={t("Click to pick this whole day")}
+                              className="w-full"
+                            >
+                              {heading}
+                            </button>
+                          ) : (
+                            heading
+                          )}
+                        </th>
+                        {endsWeek(i) && (
+                          <th className="sticky top-0 z-20 w-[76px] bg-slate-900/95 px-2 py-2.5 text-center text-white backdrop-blur-md">
+                            <span className="block text-[13px] font-semibold">
+                              {t("Week total")}
+                            </span>
+                            <span className="block text-[11px] font-medium text-slate-300">
+                              {t("Hours")}
+                            </span>
+                          </th>
                         )}
-                      </th>
+                      </Fragment>
                     );
                   })}
                 </tr>
@@ -345,7 +385,7 @@ export function ScheduleGrid({
                     <tr>
                       <th
                         scope="rowgroup"
-                        colSpan={days.length + 1}
+                        colSpan={days.length + 1 + totalColumns}
                         className="border-b border-white/50 bg-slate-700/70 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-white backdrop-blur-md dark:border-white/10"
                       >
                         <span className="sticky left-3">
@@ -387,6 +427,11 @@ export function ScheduleGrid({
                               {subtitleOf(row.id)}
                             </span>
                           )}
+                          {showTotals && (
+                            <span className="block whitespace-nowrap text-[11px] font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                              {t("{n} h", { n: hoursOn(row.shifts, days) })}
+                            </span>
+                          )}
                         </th>
                         {days.map((d, di) => {
                           const cell = row.shifts.filter((s) => sameDay(new Date(s.starts_at), d));
@@ -403,104 +448,115 @@ export function ScheduleGrid({
                             !(editing!.paste && (editing!.paste.pending || off));
                           const dayPicked = editing?.isDayPicked(d) ?? false;
                           return (
-                            <td
-                              key={d.toDateString()}
-                              className={`border-b border-l border-white/50 p-1.5 align-top dark:border-white/10 ${
-                                mine ? "bg-primary/5" : ""
-                              } ${sameDay(d, today) ? "bg-primary/[0.04]" : ""} ${
-                                wide && di === 7 ? "border-l-2 border-l-primary/40" : ""
-                              }`}
-                            >
-                              <div className="space-y-1">
-                                {off &&
-                                  (person && off.id && editing!.onTimeOff && !editing!.picking ? (
+                            <Fragment key={d.toDateString()}>
+                              <td
+                                className={`border-b border-l border-white/50 p-1.5 align-top dark:border-white/10 ${
+                                  mine ? "bg-primary/5" : ""
+                                } ${sameDay(d, today) ? "bg-primary/[0.04]" : ""} ${
+                                  wide && di === 7 ? "border-l-2 border-l-primary/40" : ""
+                                }`}
+                              >
+                                <div className="space-y-1">
+                                  {off &&
+                                    (person && off.id && editing!.onTimeOff && !editing!.picking ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => editing!.onTimeOff!(row.id, d, off)}
+                                        title={t("Click to change or remove this time off")}
+                                        className="block w-full rounded-lg border border-dashed border-amber-500/70 bg-amber-400/20 px-2 py-1.5 text-center text-[12px] font-semibold leading-tight text-amber-950 transition hover:bg-amber-400/35 active:scale-[0.98] dark:text-amber-50"
+                                      >
+                                        {t(TIME_OFF_LABEL[off.kind] ?? "Day off")}
+                                      </button>
+                                    ) : (
+                                      <div className="rounded-lg border border-dashed border-amber-500/70 bg-amber-400/20 px-2 py-1.5 text-center text-[12px] font-semibold leading-tight text-amber-950 dark:text-amber-50">
+                                        {t(TIME_OFF_LABEL[off.kind] ?? "Day off")}
+                                      </div>
+                                    ))}
+                                  {cell.map((s) => {
+                                    const marked =
+                                      !!editing && (editing.isShiftMarked(s) || dayPicked);
+                                    const Tag = person ? "button" : "div";
+                                    return (
+                                      <Tag
+                                        key={s.id}
+                                        {...(person
+                                          ? {
+                                              type: "button" as const,
+                                              onClick: () => editing!.onShift(row.id, d, s),
+                                              title: editing!.picking
+                                                ? t("Click to pick this shift")
+                                                : t("Click to edit this shift"),
+                                            }
+                                          : {})}
+                                        className={`block w-full rounded-lg border-l-[3px] px-2 py-1.5 text-left shadow-sm ring-1 ring-inset backdrop-blur-sm ${tint(
+                                          s.color,
+                                        )} ${!s.published ? "border-dashed opacity-75" : ""} ${
+                                          person
+                                            ? "transition hover:brightness-95 active:scale-[0.98]"
+                                            : ""
+                                        } ${marked ? "outline outline-2 outline-offset-1 outline-primary" : ""}`}
+                                      >
+                                        <p className="whitespace-nowrap text-[12px] font-semibold leading-tight">
+                                          {sheetTime(new Date(s.starts_at))}–
+                                          {sheetTime(new Date(s.ends_at))}
+                                        </p>
+                                        {(s.position || !s.published) && (
+                                          <p className="mt-0.5 truncate text-[11px] leading-tight opacity-75">
+                                            {s.position}
+                                            {!s.published && (
+                                              <span className="ml-1 font-semibold uppercase tracking-wide">
+                                                {t("draft")}
+                                              </span>
+                                            )}
+                                          </p>
+                                        )}
+                                      </Tag>
+                                    );
+                                  })}
+                                  {emptyTap ? (
                                     <button
                                       type="button"
-                                      onClick={() => editing!.onTimeOff!(row.id, d, off)}
-                                      title={t("Click to change or remove this time off")}
-                                      className="block w-full rounded-lg border border-dashed border-amber-500/70 bg-amber-400/20 px-2 py-1.5 text-center text-[12px] font-semibold leading-tight text-amber-950 transition hover:bg-amber-400/35 active:scale-[0.98] dark:text-amber-50"
+                                      onClick={() => editing!.onEmpty(row.id, d)}
+                                      title={
+                                        editing!.paste
+                                          ? t("Paste the copied shift here")
+                                          : t("Click to add a shift")
+                                      }
+                                      className={`group/add grid min-h-9 w-full place-items-center rounded-lg border border-dashed text-[11px] font-medium transition-colors ${
+                                        editing!.paste
+                                          ? "border-primary/60 text-primary"
+                                          : "border-transparent text-slate-400 hover:border-primary/40 hover:bg-primary/5 hover:text-primary dark:text-slate-500"
+                                      }`}
                                     >
-                                      {t(TIME_OFF_LABEL[off.kind] ?? "Day off")}
+                                      {editing!.paste ? (
+                                        <ClipboardPaste className="h-4 w-4" />
+                                      ) : off ? (
+                                        <Plus className="h-4 w-4 opacity-0 group-hover/add:opacity-100" />
+                                      ) : (
+                                        <>
+                                          <span className="group-hover/add:hidden">{t("Off")}</span>
+                                          <Plus className="hidden h-4 w-4 group-hover/add:block" />
+                                        </>
+                                      )}
                                     </button>
                                   ) : (
-                                    <div className="rounded-lg border border-dashed border-amber-500/70 bg-amber-400/20 px-2 py-1.5 text-center text-[12px] font-semibold leading-tight text-amber-950 dark:text-amber-50">
-                                      {t(TIME_OFF_LABEL[off.kind] ?? "Day off")}
-                                    </div>
-                                  ))}
-                                {cell.map((s) => {
-                                  const marked = !!editing && (editing.isShiftMarked(s) || dayPicked);
-                                  const Tag = person ? "button" : "div";
-                                  return (
-                                  <Tag
-                                    key={s.id}
-                                    {...(person
-                                      ? {
-                                          type: "button" as const,
-                                          onClick: () => editing!.onShift(row.id, d, s),
-                                          title: editing!.picking
-                                            ? t("Click to pick this shift")
-                                            : t("Click to edit this shift"),
-                                        }
-                                      : {})}
-                                    className={`block w-full rounded-lg border-l-[3px] px-2 py-1.5 text-left shadow-sm ring-1 ring-inset backdrop-blur-sm ${tint(
-                                      s.color,
-                                    )} ${!s.published ? "border-dashed opacity-75" : ""} ${
-                                      person ? "transition hover:brightness-95 active:scale-[0.98]" : ""
-                                    } ${marked ? "outline outline-2 outline-offset-1 outline-primary" : ""}`}
-                                  >
-                                    <p className="whitespace-nowrap text-[12px] font-semibold leading-tight">
-                                      {sheetTime(new Date(s.starts_at))}–
-                                      {sheetTime(new Date(s.ends_at))}
-                                    </p>
-                                    {(s.position || !s.published) && (
-                                      <p className="mt-0.5 truncate text-[11px] leading-tight opacity-75">
-                                        {s.position}
-                                        {!s.published && (
-                                          <span className="ml-1 font-semibold uppercase tracking-wide">
-                                            {t("draft")}
-                                          </span>
-                                        )}
+                                    people &&
+                                    row.id !== "open" &&
+                                    !off &&
+                                    cell.length === 0 && (
+                                      <p className="py-1.5 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                                        {t("Off")}
                                       </p>
-                                    )}
-                                  </Tag>
-                                  );
-                                })}
-                                {emptyTap ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => editing!.onEmpty(row.id, d)}
-                                    title={
-                                      editing!.paste ? t("Paste the copied shift here") : t("Click to add a shift")
-                                    }
-                                    className={`group/add grid min-h-9 w-full place-items-center rounded-lg border border-dashed text-[11px] font-medium transition-colors ${
-                                      editing!.paste
-                                        ? "border-primary/60 text-primary"
-                                        : "border-transparent text-slate-400 hover:border-primary/40 hover:bg-primary/5 hover:text-primary dark:text-slate-500"
-                                    }`}
-                                  >
-                                    {editing!.paste ? (
-                                      <ClipboardPaste className="h-4 w-4" />
-                                    ) : off ? (
-                                      <Plus className="h-4 w-4 opacity-0 group-hover/add:opacity-100" />
-                                    ) : (
-                                      <>
-                                        <span className="group-hover/add:hidden">{t("Off")}</span>
-                                        <Plus className="hidden h-4 w-4 group-hover/add:block" />
-                                      </>
-                                    )}
-                                  </button>
-                                ) : (
-                                  people &&
-                                  row.id !== "open" &&
-                                  !off &&
-                                  cell.length === 0 && (
-                                    <p className="py-1.5 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                                      {t("Off")}
-                                    </p>
-                                  )
-                                )}
-                              </div>
-                            </td>
+                                    )
+                                  )}
+                                </div>
+                              </td>
+                              {endsWeek(di) && (
+                                <td className="border-b border-l border-white/50 bg-slate-500/10 px-2 py-2 text-center align-middle text-sm font-semibold tabular-nums text-slate-900 dark:border-white/10 dark:text-white">
+                                  {hoursOn(row.shifts, weekEnding(di))}
+                                </td>
+                              )}
+                            </Fragment>
                           );
                         })}
                       </tr>
@@ -508,6 +564,34 @@ export function ScheduleGrid({
                   })}
                 </tbody>
               ))}
+              {showTotals && (
+                // Stays in sight at the foot of the frame while the rows scroll.
+                <tfoot>
+                  <tr>
+                    <th
+                      scope="row"
+                      className="sticky bottom-0 left-0 z-30 bg-slate-800 px-3 py-2 text-left text-[11px] font-semibold text-white"
+                    >
+                      <span className="block">{t("Total scheduled")}</span>
+                      <span className="block whitespace-nowrap text-sm tabular-nums">
+                        {t("{n} h", { n: hoursOn(allShifts, days) })}
+                      </span>
+                    </th>
+                    {days.map((d, i) => (
+                      <Fragment key={d.toDateString()}>
+                        <td className="sticky bottom-0 z-20 bg-slate-800 px-2 py-2 text-center text-[13px] font-medium tabular-nums text-slate-200">
+                          {hoursOn(allShifts, [d])}
+                        </td>
+                        {endsWeek(i) && (
+                          <td className="sticky bottom-0 z-20 bg-slate-900 px-2 py-2 text-center text-sm font-bold tabular-nums text-white">
+                            {hoursOn(allShifts, weekEnding(i))}
+                          </td>
+                        )}
+                      </Fragment>
+                    ))}
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         )}
