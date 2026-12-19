@@ -1237,7 +1237,7 @@ interface BuilderProps {
   /** Why the grid is read-only, when it is only because of the department picked. */
   readOnlyReason?: string;
   /**
-   * Add up scheduled hours. Off while a supervisor looks at departments they
+   * Add up each person's scheduled hours. Off while a supervisor looks at departments they
    * don't run: those hours aren't theirs in Reports either, and the drafts
    * held back from them would make the totals wrong.
    */
@@ -1858,7 +1858,6 @@ function DayView({
           {shifts.length === 1
             ? t("1 shift scheduled")
             : t("{n} shifts scheduled", { n: shifts.length })}
-          {showTotals && ` · ${t("{n} h", { n: formatHours(scheduledMinutes(shifts)) })}`}
         </p>
       </div>
       <ul className="divide-y divide-border">
@@ -1997,7 +1996,6 @@ function MonthView({
   timeOff,
   anchor,
   canEdit,
-  showTotals,
   isLoading,
   onEdit,
   members,
@@ -2033,14 +2031,6 @@ function MonthView({
 
   return (
     <div className="rounded-xl border border-border bg-card shadow-[var(--shadow-card)]">
-      {showTotals && (
-        <p className="border-b border-border px-4 py-3 text-sm text-muted-foreground">
-          {t("Total scheduled")}:{" "}
-          <span className="font-semibold tabular-nums text-foreground">
-            {t("{n} h", { n: formatHours(scheduledMinutes(shifts)) })}
-          </span>
-        </p>
-      )}
       <div className="grid grid-cols-7 border-b border-border bg-secondary/40 text-center text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         {weekdayLabels(weekStartDay).map((d) => (
           <div key={d} className="px-1 py-2">

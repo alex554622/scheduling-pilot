@@ -121,9 +121,8 @@ export function ScheduleGrid({
   showTotals = false,
 }: {
   /**
-   * Scheduled hours: each person's under their shifts each day, under their
-   * name and at the end of each week, and everyone's along the bottom. A
-   * manager's view only; the posted
+   * Each person's scheduled hours: under their shifts each day, under their
+   * name, and at the end of each week. A manager's view only; the posted
    * schedule employees see does not add up their coworkers' hours.
    */
   showTotals?: boolean;
@@ -248,7 +247,6 @@ export function ScheduleGrid({
     }
     return { rows, legend, sections };
   }, [shifts, days, nameOf, selfId, showDrafts, timeOff, groups, people, t]);
-  const allShifts = rows.flatMap((r) => r.shifts);
 
   return (
     <div
@@ -570,34 +568,6 @@ export function ScheduleGrid({
                   })}
                 </tbody>
               ))}
-              {showTotals && (
-                // Stays in sight at the foot of the frame while the rows scroll.
-                <tfoot>
-                  <tr>
-                    <th
-                      scope="row"
-                      className="sticky bottom-0 left-0 z-30 bg-slate-800 px-3 py-2 text-left text-[11px] font-semibold text-white"
-                    >
-                      <span className="block">{t("Total scheduled")}</span>
-                      <span className="block whitespace-nowrap text-sm tabular-nums">
-                        {t("{n} h", { n: hoursOn(allShifts, days) })}
-                      </span>
-                    </th>
-                    {days.map((d, i) => (
-                      <Fragment key={d.toDateString()}>
-                        <td className="sticky bottom-0 z-20 bg-slate-800 px-2 py-2 text-center text-[13px] font-medium tabular-nums text-slate-200">
-                          {hoursOn(allShifts, [d])}
-                        </td>
-                        {endsWeek(i) && (
-                          <td className="sticky bottom-0 z-20 bg-slate-900 px-2 py-2 text-center text-sm font-bold tabular-nums text-white">
-                            {hoursOn(allShifts, weekEnding(i))}
-                          </td>
-                        )}
-                      </Fragment>
-                    ))}
-                  </tr>
-                </tfoot>
-              )}
             </table>
           </div>
         )}

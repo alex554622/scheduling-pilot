@@ -82,7 +82,7 @@ const week = [
   shift("c", "ana", at(1, 17), at(1, 20, 45)),
   shift("d", "ben", at(6, 22), at(7, 6)), // overnight on the week's last day: 8 h, all this week
   shift("e", "ben", at(2, 9), at(2, 13), false), // a draft counts: 4 h
-  shift("f", null, at(3, 9), at(3, 14)), // open shift: 5 h, in everyone's total
+  shift("f", null, at(3, 9), at(3, 14)), // open shift: 5 h
 ];
 const totals = (list: GridShift[], on = days, showTotals = true) =>
   renderToStaticMarkup(
@@ -121,9 +121,8 @@ ok("each day's hours are under that day's shifts", cellsOf(sheet, "Ana")[1].ends
 ok("two shifts in a day: one total under both",
   cellsOf(sheet, "Ana")[2].endsWith("7.75 h") && cellsOf(sheet, "Ana")[2].split(" h").length === 2, cellsOf(sheet, "Ana")[2]);
 is("a day off has no hours line", cellsOf(sheet, "Ana")[3], "Off");
-is("everyone, day by day, then the week", cellsOf(sheet, "Total scheduled").slice(1),
-  ["8", "7.75", "4", "5", "0", "0", "8", "32.75"]);
-is("an empty week is all zeros", cellsOf(totals([]), "Total scheduled").slice(1), Array(8).fill("0"));
+ok("no row adding everyone together", !sheet.includes("<tfoot") && !sheet.includes("32.75"));
+is("an empty week is 0 for each person", ["Ana", "Ben"].map((n) => cellsOf(totals([]), n).at(-1)), ["0", "0"]);
 
 const both = Array.from({ length: 14 }, (_, i) => new Date(2026, 10, 23 + i));
 const two = cellsOf(totals([...week, shift("g", "ana", at(8, 9), at(8, 19))], both), "Ana");
@@ -134,7 +133,7 @@ is("moving a shift to someone else moves its hours",
 
 const posted = totals(week, days, false);
 ok("the schedule employees see has no totals",
-  !posted.includes("Week total") && !posted.includes("Total scheduled") && !posted.includes("15.75"));
+  !posted.includes("Week total") && !posted.includes("15.75"));
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);
