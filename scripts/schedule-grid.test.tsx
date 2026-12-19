@@ -117,6 +117,10 @@ is("normal day plus two shifts in a day", cellsOf(sheet, "Ana").at(-1), "15.75")
 is("overnight on the last day, plus a draft", cellsOf(sheet, "Ben").at(-1), "12");
 is("someone with no shifts has 0", cellsOf(sheet, "Cara").at(-1), "0");
 ok("the total is under the name too", cellsOf(sheet, "Ana")[0].endsWith("15.75 h"), cellsOf(sheet, "Ana")[0]);
+ok("each day's hours are under that day's shifts", cellsOf(sheet, "Ana")[1].endsWith("8 h"), cellsOf(sheet, "Ana")[1]);
+ok("two shifts in a day: one total under both",
+  cellsOf(sheet, "Ana")[2].endsWith("7.75 h") && cellsOf(sheet, "Ana")[2].split(" h").length === 2, cellsOf(sheet, "Ana")[2]);
+is("a day off has no hours line", cellsOf(sheet, "Ana")[3], "Off");
 is("everyone, day by day, then the week", cellsOf(sheet, "Total scheduled").slice(1),
   ["8", "7.75", "4", "5", "0", "0", "8", "32.75"]);
 is("an empty week is all zeros", cellsOf(totals([]), "Total scheduled").slice(1), Array(8).fill("0"));
