@@ -121,8 +121,9 @@ export function ScheduleGrid({
   showTotals = false,
 }: {
   /**
-   * Scheduled hours: each person's under their name and at the end of each
-   * week, and everyone's along the bottom. A manager's view only; the posted
+   * Scheduled hours: each person's under their shifts each day, under their
+   * name and at the end of each week, and everyone's along the bottom. A
+   * manager's view only; the posted
    * schedule employees see does not add up their coworkers' hours.
    */
   showTotals?: boolean;
@@ -513,6 +514,11 @@ export function ScheduleGrid({
                                       </Tag>
                                     );
                                   })}
+                                  {showTotals && cell.length > 0 && (
+                                    <p className="text-center text-[12px] font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                                      {t("{n} h", { n: formatHours(scheduledMinutes(cell)) })}
+                                    </p>
+                                  )}
                                   {emptyTap ? (
                                     <button
                                       type="button"
