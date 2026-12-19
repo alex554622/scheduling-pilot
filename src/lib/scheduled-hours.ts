@@ -2,9 +2,9 @@
  * Scheduled hours: how long the shifts on a schedule add up to.
  *
  * A shift counts from its start to its end, meal breaks included, the same as
- * Reports and the schedule PDF. Breaks come off worked time on the timecard;
- * a shift has no break of its own to take off. An overnight shift counts in
- * full on the day it starts, which is the day it is drawn on.
+ * Reports and the schedule PDF. Breaks come off worked time, on the timecard.
+ * An overnight shift counts in full on the day it starts, which is the day it
+ * is drawn on.
  */
 export interface TimedShift {
   starts_at: string;

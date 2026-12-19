@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -13,13 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { addDays, fromDayString, toDayString, type DayString } from "@/lib/day-string";
-import {
-  dropDuplicates,
-  encodeShifts,
-  materialize,
-  type ScheduleClipboard,
-  type SourceShift,
-} from "@/lib/schedule-clipboard";
+import { planWeekCopy, type SourceShift } from "@/lib/schedule-clipboard";
 import { useT, useLocaleTag, translate } from "@/lib/i18n";
 
 /**
@@ -48,11 +42,14 @@ import { useT, useLocaleTag, translate } from "@/lib/i18n";
 export function CopyLastWeekButton({
   companyId,
   weekStart,
+  includes,
   disabled,
 }: {
   companyId: string;
   /** The Monday of the week being built; last week is the seven days before it. */
   weekStart: Date;
+  /** Whether a shift belongs on the grid; only those are copied or replaced. */
+  includes: (s: SourceShift) => boolean;
   disabled?: boolean;
 }) {
   const t = useT("schedule");
@@ -69,7 +66,7 @@ export function CopyLastWeekButton({
   // Both weeks are read when the dialog opens rather than taken from the grid,
   // because the grid shows whatever view is on screen — a day, a month — and
   // this is always exactly one week onto exactly the next.
-  const previewQ = useQuery({
+  const weeksQ = useQuery({
     queryKey: ["copy-last-week", companyId, target],
     enabled: open,
     // Always fresh: the whole point of the preview is an accurate count.
@@ -78,7 +75,7 @@ export function CopyLastWeekButton({
       const read = async (from: DayString) => {
         const { data, error } = await supabase
           .from("shifts")
-          .select("id, published, employee_id, position, color, starts_at, ends_at")
+          .select("id, published, employee_id, department_id, position, color, starts_at, ends_at")
           .eq("company_id", companyId)
           .gte("starts_at", fromDayString(from).toISOString())
           .lt("starts_at", fromDayString(addDays(from, 7)).toISOString())
@@ -87,33 +84,19 @@ export function CopyLastWeekButton({
         return (data ?? []) as (SourceShift & { id: string; published: boolean })[];
       };
       const [lastWeek, thisWeek] = await Promise.all([read(source), read(target)]);
-
-      const clip: ScheduleClipboard = {
-        companyId,
-        label: translate("last week"),
-        scope: "week",
-        singleEmployee: null,
-        dayCount: 7,
-        shifts: encodeShifts(lastWeek, source),
-        copiedAt: Date.now(),
-      };
-      const all = materialize(clip, target, companyId);
-      return {
-        lastWeek: lastWeek.length,
-        existingIds: thisWeek.map((s) => s.id),
-        existingPublished: thisWeek.filter((s) => s.published).length,
-        // Replace lays the whole of last week down.
-        replaceRows: all,
-        // Add skips anything already there — same person, same post, same
-        // start — so a second click on the same week adds nothing.
-        addRows: dropDuplicates(all, thisWeek),
-      };
+      return { lastWeek, thisWeek };
     },
   });
+  // Worked out here rather than in the query, so a cached read is never
+  // planned for a department picked before this one.
+  const plan = useMemo(
+    () => weeksQ.data && planWeekCopy(weeksQ.data, source, target, companyId, includes),
+    [weeksQ.data, source, target, companyId, includes],
+  );
 
   const copy = useMutation({
     mutationFn: async () => {
-      const p = previewQ.data;
+      const p = plan;
       if (!p) return 0;
       const replacing = mode === "replace" && p.existingIds.length > 0;
       const rows = replacing ? p.replaceRows : p.addRows;
@@ -159,7 +142,7 @@ export function CopyLastWeekButton({
 
   const fmt = (d: DayString) =>
     fromDayString(d).toLocaleDateString(tag ?? [], { weekday: "short", month: "short", day: "numeric" });
-  const p = previewQ.data;
+  const p = plan;
   const occupied = (p?.existingIds.length ?? 0) > 0;
   const toAdd = !p ? 0 : occupied && mode === "replace" ? p.replaceRows.length : p.addRows.length;
   // Onto an empty week there is nothing to choose; onto a full one there must be.
@@ -190,13 +173,13 @@ export function CopyLastWeekButton({
             </DialogDescription>
           </DialogHeader>
 
-          {previewQ.isLoading ? (
+          {weeksQ.isLoading ? (
             <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> {t("Reading both weeks…")}
             </p>
-          ) : previewQ.error ? (
+          ) : weeksQ.error ? (
             <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {(previewQ.error as Error).message}
+              {(weeksQ.error as Error).message}
             </p>
           ) : !p || p.lastWeek === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">
