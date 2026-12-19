@@ -114,7 +114,7 @@ export function ScheduleCopyPaste({
       const to = fromDayString(addDays(target, clipboardSpan(clip) + 1));
       const { data, error: e } = await supabase
         .from("shifts")
-        .select("employee_id, position, color, starts_at, ends_at")
+        .select("employee_id, department_id, position, color, starts_at, ends_at")
         .eq("company_id", companyId)
         .gte("starts_at", from.toISOString())
         .lt("starts_at", to.toISOString());

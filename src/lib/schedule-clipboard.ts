@@ -18,6 +18,8 @@ const EVENT = "sp-schedule-clipboard-change";
 
 export interface ClipboardShift {
   employee_id: string | null;
+  /** The department an open shift is posted under. Absent on older copies. */
+  department_id?: string | null;
   position: string;
   color: string;
   /** Days from the start of the copied range. */
@@ -46,6 +48,7 @@ export interface ScheduleClipboard {
 
 export interface SourceShift {
   employee_id: string | null;
+  department_id?: string | null;
   position: string;
   color: string;
   starts_at: string;
@@ -63,6 +66,7 @@ export function encodeShifts(shifts: SourceShift[], rangeStart: DayString): Clip
       dayStart.setHours(0, 0, 0, 0);
       return {
         employee_id: s.employee_id,
+        department_id: s.employee_id ? null : (s.department_id ?? null),
         position: s.position,
         color: s.color,
         dayOffset: Math.round((dayStart.getTime() - startOfRange) / 86_400_000),
@@ -76,6 +80,8 @@ export function encodeShifts(shifts: SourceShift[], rangeStart: DayString): Clip
 export interface PasteRow {
   company_id: string;
   employee_id: string | null;
+  /** Open shifts only: a supervisor may post one only under their department. */
+  department_id: string | null;
   starts_at: string;
   ends_at: string;
   position: string;
@@ -99,9 +105,11 @@ export function materialize(
     const starts = fromDayString(day);
     starts.setMinutes(s.startMinutes);
     const ends = new Date(starts.getTime() + s.durationMinutes * 60_000);
+    const employee = employeeOverride !== undefined ? employeeOverride : s.employee_id;
     return {
       company_id: companyId,
-      employee_id: employeeOverride !== undefined ? employeeOverride : s.employee_id,
+      employee_id: employee,
+      department_id: employee ? null : (s.department_id ?? null),
       starts_at: starts.toISOString(),
       ends_at: ends.toISOString(),
       position: s.position,
@@ -123,6 +131,50 @@ export function dropDuplicates(rows: PasteRow[], existing: SourceShift[]): Paste
   return rows.filter(
     (r) => !seen.has(`${r.employee_id ?? "open"}|${r.position}|${new Date(r.starts_at).getTime()}`),
   );
+}
+
+type WeekShift = SourceShift & { id: string; published: boolean };
+
+/**
+ * What copying last week onto this one would do, counting only the shifts
+ * `includes` lets through: the ones on the grid the copy was pressed from.
+ *
+ * Someone can read more shifts than they may plan. A supervisor sees every
+ * department's, and one row they may not add makes the database refuse the
+ * whole copy; nor should replacing one department's week touch another's.
+ */
+export function planWeekCopy(
+  weeks: { lastWeek: WeekShift[]; thisWeek: WeekShift[] },
+  source: DayString,
+  target: DayString,
+  companyId: string,
+  includes: (s: SourceShift) => boolean,
+) {
+  const lastWeek = weeks.lastWeek.filter(includes);
+  const thisWeek = weeks.thisWeek.filter(includes);
+  const all = materialize(
+    {
+      companyId,
+      label: "",
+      scope: "week",
+      singleEmployee: null,
+      dayCount: 7,
+      shifts: encodeShifts(lastWeek, source),
+      copiedAt: 0,
+    },
+    target,
+    companyId,
+  );
+  return {
+    lastWeek: lastWeek.length,
+    existingIds: thisWeek.map((s) => s.id),
+    existingPublished: thisWeek.filter((s) => s.published).length,
+    // Replace lays the whole of last week down.
+    replaceRows: all,
+    // Add skips anything already there — same person, same post, same
+    // start — so a second click on the same week adds nothing.
+    addRows: dropDuplicates(all, thisWeek),
+  };
 }
 
 /** What was copied in `companyId`; nothing for a copy made in another company. */

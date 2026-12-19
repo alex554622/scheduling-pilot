@@ -738,6 +738,14 @@ function CompanyDashboard({ role }: { role: AppRole }) {
     ? shifts.filter((s) => s.employee_id || s.department_id === oneDept)
     : shifts;
 
+  /** Whether a shift, of any week, would be on this grid: the rules above. */
+  const onGrid = (s: { employee_id: string | null; department_id?: string | null }) =>
+    s.employee_id
+      ? memberIds.has(s.employee_id)
+      : oneDept
+        ? s.department_id === oneDept
+        : readOnlyAll || scope.managesDepartment(s.department_id);
+
   // The department dropdown. Shown whenever there is more than one to choose
   // between — and always to a supervisor, who switches between theirs and the
   // rest of the company.
@@ -866,6 +874,7 @@ function CompanyDashboard({ role }: { role: AppRole }) {
         setView={setView}
         canEdit={canEdit && !readOnlyAll}
         showTotals={!readOnlyAll}
+        onGrid={onGrid}
         departmentPicker={departmentPicker}
         readOnlyReason={
           readOnlyAll ? t("View only. Pick one of your own departments to make changes.") : undefined
@@ -1242,6 +1251,8 @@ interface BuilderProps {
    * held back from them would make the totals wrong.
    */
   showTotals: boolean;
+  /** Whether a shift from any week belongs on this grid, for Copy last week. */
+  onGrid: (s: { employee_id: string | null; department_id?: string | null }) => boolean;
   isLoading: boolean;
 }
 
@@ -1598,7 +1609,12 @@ function ScheduleBuilder(props: BuilderProps) {
           {canEdit && (
             // The week the builder is on, whatever the view: on a day or a
             // month it is the week holding the date the arrows are pointing at.
-            <CopyLastWeekButton companyId={companyId} weekStart={startOfWeek(anchor, weekStartDay)} />
+            <CopyLastWeekButton
+              companyId={companyId}
+              weekStart={startOfWeek(anchor, weekStartDay)}
+              includes={props.onGrid}
+              disabled={props.isLoading}
+            />
           )}
           {canEdit && (
             <ScheduleCopyPaste
