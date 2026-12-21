@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import {
   DEFAULT_APP_RULES,
   PAY_PERIOD_KEYS,
+  STILL_WORKING_KEYS,
   RULE_GROUPS,
   type AppRules as LibAppRules,
 } from "@/lib/app-rules";
@@ -27,6 +28,7 @@ import {
   Lock,
   UserCheck,
   Wallet,
+  BellRing,
 } from "lucide-react";
 import { errorMessage } from "@/lib/error-message";
 import { AssignmentList } from "@/components/clock-assignments";
@@ -109,8 +111,8 @@ export function AppRulesPanel() {
           if (JSON.stringify(rules[k]) !== JSON.stringify(before[k])) patch[k] = rules[k];
         }
       }
-      // Pay periods: every supervisor may change these.
-      for (const k of PAY_PERIOD_KEYS) {
+      // Pay periods and the "still working?" check: every supervisor may change these.
+      for (const k of [...PAY_PERIOD_KEYS, ...STILL_WORKING_KEYS]) {
         if (JSON.stringify(rules[k]) !== JSON.stringify(before[k])) patch[k] = rules[k];
       }
       if (Object.keys(patch).length === 0) return;
@@ -677,6 +679,34 @@ export function AppRulesPanel() {
                 </div>
               )}
             </div>)}
+          </section>
+
+          {/* "Are you still working?": admins and supervisors alike. */}
+          <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+            <div className="mb-4 flex items-center gap-2">
+              <BellRing className="h-5 w-5 text-primary" />
+              <h3 className="font-semibold text-foreground">{t("Are you still working?")}</h3>
+            </div>
+            <div className="space-y-2">
+              <Field label="Ask after (hours on the clock, 0 = off)">
+                <Input
+                  type="number"
+                  min={0}
+                  max={24}
+                  step={0.5}
+                  className="max-w-[10rem]"
+                  value={rules.still_working_hours ?? 0}
+                  onChange={(e) =>
+                    set("still_working_hours", Math.min(24, Math.max(0, Number(e.target.value) || 0)))
+                  }
+                />
+              </Field>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "After this many hours clocked in, people get a notification asking if they are still working. If they answer No, they are reminded to clock out and can let their admin and supervisor know they forgot, so the time card gets fixed. A position can set its own in Position rules.",
+                )}
+              </p>
+            </div>
           </section>
 
           {/* Pay periods: admins and supervisors alike. */}

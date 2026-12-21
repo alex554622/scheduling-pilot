@@ -34,6 +34,16 @@ export const NOTIFICATION_TYPES = [
     detail: "A reminder two minutes before your break is up.",
   },
   {
+    key: "still_working",
+    label: "Are you still working?",
+    detail: "When you have been clocked in for the hours your company set.",
+  },
+  {
+    key: "forgot_clock_out",
+    label: "Forgot to clock out",
+    detail: "When one of your people says they forgot to clock out (admins and supervisors).",
+  },
+  {
     key: "announcement",
     label: "Announcements",
     detail: "When an admin posts an announcement on Messages.",
