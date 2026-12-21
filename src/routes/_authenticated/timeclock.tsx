@@ -161,6 +161,8 @@ type Fix = { lat: number; lng: number; acc: number };
  * punch and the page waits for a new fix as before.
  */
 const FIX_REUSE_MS = 60_000;
+/** Most of a position's uncertainty the worksite check gives the benefit of. */
+const FENCE_ACCURACY_CAP_M = 3_000;
 let lastFix: (Fix & { at: number }) | null = null;
 function recentFix(): Fix | null {
   return lastFix && Date.now() - lastFix.at < FIX_REUSE_MS
@@ -494,7 +496,13 @@ function TimeclockPage() {
   }, [coords, company_loc?.lat, company_loc?.lng]);
 
   const radius = companyQ.data?.geofence_radius_m ?? 200;
-  const withinFence = distance == null ? null : distance <= radius;
+  // The same rule as the server (fence_gap_m): an office computer has no GPS
+  // and only knows roughly where it is, so count how far off its position may
+  // be (capped at 3 km) before calling it out of range.
+  const withinFence =
+    distance == null
+      ? null
+      : distance - Math.min(Math.max(coords?.acc ?? 0, 0), FENCE_ACCURACY_CAP_M) <= radius;
   const fenceBlocks = rules.require_geofence && withinFence === false;
   // GPS is off, denied or unavailable. They can still punch — the server
   // records it without a location and tells the admins. Until GPS has either
