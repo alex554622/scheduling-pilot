@@ -27,6 +27,13 @@ export type AppRules = {
   /** Same, for a proper meal break (a 30 or 60). 0 turns it off. */
   lunch_reminder_hours: number;
   auto_clockout_hours: number;
+  /**
+   * Ask "Are you still working?" once someone has been clocked in this many
+   * hours: a push from the server (push_still_working) and a pop-up in the app
+   * (`@/components/still-working-check`). 0 = off. Admins and supervisors both
+   * set it — see 20270108120000_still_working_check.sql.
+   */
+  still_working_hours: number;
   week_start_day: number;
   /**
    * Any day in a week the company calls "week 1" of its bi-weekly pay period
@@ -141,6 +148,9 @@ export type AppRules = {
  */
 export const PAY_PERIOD_KEYS: (keyof AppRules)[] = ["week_start_day", "pay_period_week1"];
 
+/** The "Are you still working?" check: every supervisor may set it too. */
+export const STILL_WORKING_KEYS: (keyof AppRules)[] = ["still_working_hours"];
+
 export const RULE_GROUPS: { id: string; label: string; keys: (keyof AppRules)[] }[] = [
   {
     id: "overtime",
@@ -217,6 +227,7 @@ export const DEFAULT_APP_RULES: AppRules = {
   break_reminder_hours: 2,
   lunch_reminder_hours: 5,
   auto_clockout_hours: 0,
+  still_working_hours: 0,
   week_start_day: 0,
   pay_period_week1: "",
   allow_shift_trades: true,

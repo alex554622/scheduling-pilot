@@ -106,6 +106,7 @@ const OVERTIME_RULES: { key: PositionRuleKey; label: string; max: number }[] = [
 const REMINDER_RULES: { key: PositionRuleKey; label: string; max: number }[] = [
   { key: "break_reminder_hours", label: "Flag no break after (hours)", max: 24 },
   { key: "lunch_reminder_hours", label: "Flag no meal break after (hours)", max: 24 },
+  { key: "still_working_hours", label: "Ask \"Are you still working?\" after (hours)", max: 24 },
 ];
 
 

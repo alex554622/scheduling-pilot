@@ -46,6 +46,7 @@ import { NotificationPrompt } from "@/components/notification-prompt";
 import { endGhostPerson, isGhostingPerson, useGhostPerson } from "@/lib/ghost-person";
 import { Toaster } from "@/components/ui/sonner";
 import { useBreakReminder } from "@/lib/break-reminder";
+import { StillWorkingCheck } from "@/components/still-working-check";
 import { ensureServiceWorker } from "@/lib/notification-prefs";
 import { usePushRegistration } from "@/lib/push-subscription";
 import { useThemeController } from "@/lib/theme";
@@ -955,6 +956,8 @@ function AuthLayout() {
           have been going all along — nothing was mounted to render them. */}
       {!ghostPerson && <NotificationPrompt />}
       <Toaster position="top-right" richColors closeButton />
+      {/* "Are you still working?" after the hours set in Company rules. */}
+      <StillWorkingCheck />
     </div>
   );
 }

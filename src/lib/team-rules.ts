@@ -32,6 +32,8 @@ export type PositionRules = Partial<{
   cap_break_to_length: boolean;
   break_reminder_hours: number;
   lunch_reminder_hours: number;
+  /** Ask "Are you still working?" after this many hours on the clock. 0 = off. */
+  still_working_hours: number;
   punch_round_minutes: number;
   daily_overtime_hours: number;
   daily_double_time_hours: number;
