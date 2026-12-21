@@ -3,7 +3,7 @@ import { sortByLastName } from "@/lib/names";
 import { z } from "zod";
 import { isNativeApp } from "@/lib/native/platform";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { useMyPosition } from "@/lib/my-position";
@@ -224,6 +224,42 @@ type ExtraCode = { code: string; hours: number } | null;
 /** What goes in the Notes section at the foot of the card (not a day comment). */
 type PeriodNoteKind = "note" | "ot_slip" | "pay_code";
 const NOTE_KIND_LABEL: Record<string, string> = { note: "Note", ot_slip: "OT slip" };
+
+/**
+ * The company's default location (companies.default_location_id), cached for
+ * a minute. Null when it has none or it can't be read.
+ */
+function defaultLocationOf(qc: QueryClient, companyId: string): Promise<string | null> {
+  return qc.fetchQuery({
+    queryKey: ["company-default-location", companyId],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("companies")
+        .select("default_location_id")
+        .eq("id", companyId)
+        .maybeSingle();
+      if (error) return null;
+      return (data?.default_location_id as string | null) ?? null;
+    },
+  });
+}
+
+/**
+ * A shift clocked in with no location counts at the company's default
+ * location, so its hours add up with that location's instead of on a separate
+ * "No location" line. Only a shift filed at another location, or moved to one,
+ * is split out.
+ */
+function withDefaultLocation<P extends { kind: string; location_id?: string | null }>(
+  punches: P[],
+  defaultLoc: string | null,
+): P[] {
+  if (!defaultLoc) return punches;
+  return punches.map((p) =>
+    p.kind === "in" && !p.location_id ? { ...p, location_id: defaultLoc } : p,
+  );
+}
 
 function addDays(d: Date, n: number) {
   const x = new Date(d);
@@ -567,18 +603,25 @@ function TimecardsPage() {
     queryKey: ["timecards", cardCompanyId, targetUserId, rangeStart.toISOString(), rangeEnd.toISOString()],
     enabled: !!targetUserId && !!cardCompanyId,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("time_punches")
-        .select(
-          "id, user_id, kind, at, distance_m, within_geofence, break_minutes, latitude, longitude, location_id, assignment",
-        )
-        .eq("company_id", cardCompanyId!)
-        .eq("user_id", targetUserId!)
-        .gte("at", fetchFrom)
-        .lt("at", fetchTo)
-        .order("at", { ascending: true });
+      const [{ data, error }, defaultLoc] = await Promise.all([
+        supabase
+          .from("time_punches")
+          .select(
+            "id, user_id, kind, at, distance_m, within_geofence, break_minutes, latitude, longitude, location_id, assignment",
+          )
+          .eq("company_id", cardCompanyId!)
+          .eq("user_id", targetUserId!)
+          .gte("at", fetchFrom)
+          .lt("at", fetchTo)
+          .order("at", { ascending: true }),
+        defaultLocationOf(qc, cardCompanyId!),
+      ]);
       if (error) throw error;
-      return punchesInPeriod((data ?? []) as Punch[], rangeStart, rangeEnd);
+      return punchesInPeriod(
+        withDefaultLocation((data ?? []) as Punch[], defaultLoc),
+        rangeStart,
+        rangeEnd,
+      );
     },
   });
 
@@ -1014,15 +1057,22 @@ function TimecardsPage() {
     queryKey: ["timecards-all", company?.id, rangeStart.toISOString(), rangeEnd.toISOString()],
     enabled: viewingAll && !!company?.id,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("time_punches")
-        .select("id, user_id, kind, at, break_minutes, location_id")
-        .eq("company_id", company!.id)
-        .gte("at", fetchFrom)
-        .lt("at", fetchTo)
-        .order("at", { ascending: true });
+      const [{ data, error }, defaultLoc] = await Promise.all([
+        supabase
+          .from("time_punches")
+          .select("id, user_id, kind, at, break_minutes, location_id")
+          .eq("company_id", company!.id)
+          .gte("at", fetchFrom)
+          .lt("at", fetchTo)
+          .order("at", { ascending: true }),
+        defaultLocationOf(qc, company!.id),
+      ]);
       if (error) throw error;
-      return punchesInPeriod((data ?? []) as SimplePunch[], rangeStart, rangeEnd);
+      return punchesInPeriod(
+        withDefaultLocation((data ?? []) as SimplePunch[], defaultLoc),
+        rangeStart,
+        rangeEnd,
+      );
     },
   });
 
@@ -2883,7 +2933,10 @@ function TimecardsPage() {
                                   time: fmtTime(shownAt(p.in)),
                                 })}
                               >
-                                <option value="">{t("No location")}</option>
+                                {/* A shift filed under none already reads as the
+                                    company's default location, so "No location"
+                                    is only offered when there is no default. */}
+                                {!p.in.location_id && <option value="">{t("No location")}</option>}
                                 {locations
                                   .filter(
                                     (l) =>
