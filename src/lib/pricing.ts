@@ -50,26 +50,6 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / BYTES_PER_GB).toLocaleString(localeTag(), { maximumFractionDigits: 2 })} GB`;
 }
 
-/** A first guess for a visitor with no company yet: Mexico by locale or time zone. */
-export function guessCurrency(): Currency {
-  if (typeof window === "undefined") return "USD";
-  try {
-    const langs = navigator.languages?.length ? navigator.languages : [navigator.language];
-    if (langs.some((l) => /-MX$/i.test(l))) return "MXN";
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
-    if (
-      /^America\/(Mexico_City|Cancun|Merida|Monterrey|Matamoros|Chihuahua|Ciudad_Juarez|Ojinaga|Mazatlan|Bahia_Banderas|Hermosillo|Tijuana)$/.test(
-        tz,
-      )
-    ) {
-      return "MXN";
-    }
-  } catch {
-    /* fall through */
-  }
-  return "USD";
-}
-
 export interface PlanPrice {
   currency: Currency;
   billing_interval: BillingInterval;

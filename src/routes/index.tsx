@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import {
-  Calendar, CheckCircle2, Sparkles, Clock, ScanFace,
+  Calendar, CheckCircle2, Clock, ScanFace,
   FileText, MessageSquare, CalendarOff, KeyRound,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -138,7 +138,6 @@ function Landing() {
                 search={{ mode: "signup", kind: "create" }}
                 className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:opacity-90"
               >
-                <Sparkles className="h-4 w-4" />
                 Start free
               </Link>
               <a

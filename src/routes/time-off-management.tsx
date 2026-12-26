@@ -4,7 +4,7 @@ import {
   Inbox,
   CalendarCheck,
   Bell,
-  Wand2,
+  CalendarPlus,
   ScrollText,
   Plane,
   Stethoscope,
@@ -97,7 +97,7 @@ function TimeOffPage() {
           ],
           blocks: [
             {
-              icon: Wand2,
+              icon: CalendarPlus,
               title: "Automatic scheduling respects leave",
               desc: "The shift generator treats approved time off as unavailable, alongside recorded availability and weekly hour limits.",
             },

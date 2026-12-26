@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   CalendarRange,
   CalendarCheck,
-  Wand2,
+  CalendarPlus,
   AlertTriangle,
   Send,
   Copy,
@@ -46,7 +46,7 @@ function EmployeeSchedulingPage() {
               desc: "Duplicate a week you were happy with and adjust the exceptions, rather than rebuilding a stable roster line by line.",
             },
             {
-              icon: Wand2,
+              icon: CalendarPlus,
               title: "Generate a draft",
               desc: "Let the generator fill open shifts around recorded availability, approved time off, weekly hour limits and who is qualified for each position.",
             },
