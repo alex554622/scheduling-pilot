@@ -238,6 +238,20 @@ eq("the day is flagged", t.days[0].incompleteBreaks, 1);
 eq("and so is the period", t.incompleteBreaks, 1);
 
 console.log("");
+console.log("less than a minute short is the whole break");
+const SECOND = 1000;
+for (const cap of [true, false]) {
+  const near = readBreak(30 * MINUTE - 59 * SECOND, 30, cap);
+  eq(`59 seconds short counts as 30 (cap ${cap})`, near.countedMs / MINUTE, 30);
+  eq(`and is not flagged (cap ${cap})`, near.incomplete, false);
+  const minute = readBreak(29 * MINUTE, 30, cap);
+  eq(`a full minute short counts as 29 (cap ${cap})`, minute.countedMs / MINUTE, 29);
+  eq(`and is flagged (cap ${cap})`, minute.incomplete, true);
+}
+eq("a ten taken in 9:02 is a ten", readBreak(9 * MINUTE + 2 * SECOND, 10).countedMs / MINUTE, 10);
+eq("exactly 30 is untouched", readBreak(30 * MINUTE, 30).countedMs / MINUTE, 30);
+
+console.log("");
 console.log("a paid ten is capped the same way, and stays paid");
 t = totalsByPerson([
   punch("a", "in", 3, 8),
