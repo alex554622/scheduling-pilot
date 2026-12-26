@@ -96,6 +96,16 @@ function fmtCountdown(ms: number) {
 /** How far back to look for a shift that is still running from yesterday. */
 const OVERNIGHT_LOOKBACK_MS = 24 * 3_600_000;
 
+/**
+ * How often a manager's roster re-reads itself while it is on screen. Realtime
+ * normally gets there first; this catches what it misses: a computer that
+ * slept, a dropped connection, or an account whose default company is another
+ * one (realtime checks access against that, not against this tab's company).
+ */
+const LIVE_REFRESH_MS = 20_000;
+/** Shifts and dismissals change far less often than punches. */
+const SLOW_REFRESH_MS = 60_000;
+
 function startOfDay(d = new Date()) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
 function endOfDay(d = new Date()) { const x = new Date(d); x.setHours(23, 59, 59, 999); return x; }
 
@@ -116,8 +126,11 @@ function DashboardPage() {
   const qc = useQueryClient();
   const [now, setNow] = useState(Date.now());
 
-  const dayStart = useMemo(() => startOfDay(), []);
-  const dayEnd = useMemo(() => endOfDay(), []);
+  // Follows the clock, so a dashboard left open overnight moves on to the new
+  // day instead of staying on the one it was opened on.
+  const dayStartMs = startOfDay(new Date(now)).getTime();
+  const dayStart = useMemo(() => new Date(dayStartMs), [dayStartMs]);
+  const dayEnd = useMemo(() => endOfDay(new Date(dayStartMs)), [dayStartMs]);
 
   const membersQ = useQuery<Member[]>({
     queryKey: ["today-members", company?.id],
@@ -172,6 +185,7 @@ function DashboardPage() {
   const punchesQ = useQuery<Punch[]>({
     queryKey: ["today-punches", company?.id, dayStart.toISOString()],
     enabled: !!company?.id,
+    refetchInterval: isManager ? LIVE_REFRESH_MS : SLOW_REFRESH_MS,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("time_punches")
@@ -218,6 +232,7 @@ function DashboardPage() {
     // moment before the session lands, which would pull draft shifts down to
     // someone who may not see them.
     enabled: !!company?.id && (isManager || !!user),
+    refetchInterval: SLOW_REFRESH_MS,
     queryFn: async () => {
       let q = supabase
         .from("shifts")
@@ -283,6 +298,7 @@ function DashboardPage() {
   const dismissalsQ = useQuery<ReminderDismissal[]>({
     queryKey: ["break-dismissals", company?.id],
     enabled: !!company?.id && isManager,
+    refetchInterval: SLOW_REFRESH_MS,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("break_reminder_dismissals")
@@ -319,7 +335,13 @@ function DashboardPage() {
         { event: "*", schema: "public", table: "time_punches", filter: `company_id=eq.${company.id}` },
         () => qc.invalidateQueries({ queryKey: ["today-punches", company.id] }),
       )
-      .subscribe();
+      // Also on every (re)connect: whatever happened while it was down was
+      // never sent, so read it now.
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          void qc.invalidateQueries({ queryKey: ["today-punches", company.id] });
+        }
+      });
     return () => { supabase.removeChannel(ch); };
   }, [company?.id, isManager, qc]);
 
@@ -824,7 +846,11 @@ function DashboardPage() {
           <Button asChild variant="outline" size="sm">
             <Link to="/timecards"><FileClock className="mr-2 h-4 w-4" />{t("Timecards")}</Link>
           </Button>
-          <Button variant="outline" size="sm" onClick={() => qc.invalidateQueries({ queryKey: ["today-punches"] })}>
+          <Button variant="outline" size="sm" onClick={() => {
+            for (const key of ["today-punches", "today-shifts", "today-members", "break-dismissals"]) {
+              void qc.invalidateQueries({ queryKey: [key] });
+            }
+          }}>
             <RefreshCw className="mr-2 h-4 w-4" />{t("Refresh")}
           </Button>
         </div>
