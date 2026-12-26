@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Banknote,
@@ -7,7 +7,6 @@ import {
   HardDrive,
   Mail,
   Minus,
-  Sparkles,
   Users,
 } from "lucide-react";
 import { useT } from "@/lib/i18n";
@@ -19,7 +18,6 @@ import {
   formatAmount,
   formatGB,
   formatMoney,
-  guessCurrency,
   priceFor,
   useSalePlans,
   useStorageAddons,
@@ -43,9 +41,8 @@ export function PricingSection({
   const plansQ = useSalePlans();
   const addonsQ = useStorageAddons();
   const [interval, setBillingInterval] = useState<BillingInterval>("month");
-  // USD on the server, then the visitor's best guess once in the browser.
+  // Always opens in dollars; the visitor can switch to MXN.
   const [currency, setCurrency] = useState<Currency>("USD");
-  useEffect(() => setCurrency(guessCurrency()), []);
 
   const plans = plansQ.data ?? [];
   const addons = addonsQ.data ?? [];
@@ -165,7 +162,6 @@ export function PricingSection({
                       search={{ mode: "signup", kind: "create" }}
                       className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium ${p.featured ? "bg-primary text-primary-foreground hover:opacity-90" : "border border-primary/40 bg-primary-soft text-primary hover:bg-primary-soft/70"}`}
                     >
-                      <Sparkles className="h-4 w-4" />
                       {trialDays > 0
                         ? t("Try free for {n} days", { n: trialDays })
                         : t("Get started")}
