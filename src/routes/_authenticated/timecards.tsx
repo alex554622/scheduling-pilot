@@ -225,39 +225,53 @@ type ExtraCode = { code: string; hours: number } | null;
 type PeriodNoteKind = "note" | "ot_slip" | "pay_code";
 const NOTE_KIND_LABEL: Record<string, string> = { note: "Note", ot_slip: "OT slip" };
 
-/**
- * The company's default location (companies.default_location_id), cached for
- * a minute. Null when it has none or it can't be read.
- */
-function defaultLocationOf(qc: QueryClient, companyId: string): Promise<string | null> {
-  return qc.fetchQuery({
-    queryKey: ["company-default-location", companyId],
+interface DefaultLocations {
+  /** The company's default location (companies.default_location_id). */
+  company: string | null;
+  /** Each person's own primary location, for those who have one. */
+  people: Record<string, string>;
+}
+
+/** Where people normally work, cached for a minute. Unreadable reads as none. */
+function defaultLocationsQuery(companyId: string | null | undefined) {
+  return {
+    queryKey: ["default-locations", companyId],
     staleTime: 60_000,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("companies")
-        .select("default_location_id")
-        .eq("id", companyId)
-        .maybeSingle();
-      if (error) return null;
-      return (data?.default_location_id as string | null) ?? null;
+    queryFn: async (): Promise<DefaultLocations> => {
+      const [co, members] = await Promise.all([
+        supabase.from("companies").select("default_location_id").eq("id", companyId!).maybeSingle(),
+        supabase
+          .from("company_members")
+          .select("id, location_id")
+          .eq("company_id", companyId!)
+          .not("location_id", "is", null),
+      ]);
+      const people: Record<string, string> = {};
+      for (const m of members.data ?? []) if (m.id && m.location_id) people[m.id] = m.location_id;
+      return { company: co.data?.default_location_id ?? null, people };
     },
-  });
+  };
+}
+
+/** A person's default location: their own primary one, else the company's. */
+function defaultLocationFor(
+  d: DefaultLocations | undefined,
+  userId: string | null | undefined,
+): string | null {
+  return (userId && d?.people[userId]) || d?.company || null;
 }
 
 /**
- * A shift clocked in with no location counts at the company's default
- * location, so its hours add up with that location's instead of on a separate
- * "No location" line. Only a shift filed at another location, or moved to one,
- * is split out.
+ * A shift clocked in with no location counts at the person's default location.
+ * Only a shift filed at another location, or moved to one, is split out.
  */
-function withDefaultLocation<P extends { kind: string; location_id?: string | null }>(
-  punches: P[],
-  defaultLoc: string | null,
-): P[] {
-  if (!defaultLoc) return punches;
+function withDefaultLocation<
+  P extends { user_id: string; kind: string; location_id?: string | null },
+>(punches: P[], defaults: DefaultLocations): P[] {
   return punches.map((p) =>
-    p.kind === "in" && !p.location_id ? { ...p, location_id: defaultLoc } : p,
+    p.kind === "in" && !p.location_id
+      ? { ...p, location_id: defaultLocationFor(defaults, p.user_id) }
+      : p,
   );
 }
 
@@ -506,9 +520,6 @@ function TimecardsPage() {
     (id && locations.find((l) => l.id === id)?.name) || t("No location");
   const byLocationText = (lines: LocationHours[]) =>
     lines.map((l) => `${locationName(l.locationId)} ${fmtDecimal(l.workedMs)}`).join(" · ");
-  /** Where one shift was worked: its place, or each place and its hours if it moved. */
-  const shiftPlaces = (split: LocationHours[] | undefined, startLocation: string | null) =>
-    split && split.length > 1 ? byLocationText(split) : locationName(startLocation);
 
   // A manager moving one stretch to another location. The database moves its
   // breaks and clock-out with it.
@@ -546,6 +557,23 @@ function TimecardsPage() {
   /** The company this card belongs to: its pay codes, and where its notes are filed. */
   const cardCompanyId =
     roster.find((m) => m.id === targetUserId)?.company_id ?? company?.id ?? null;
+  // A timecard names a location only when someone worked away from their
+  // default one; time at the default is the normal case and goes unmentioned.
+  const defaultLocationsCompany = viewingAll ? company?.id : cardCompanyId;
+  const defaultLocationsQ = useQuery({
+    ...defaultLocationsQuery(defaultLocationsCompany),
+    enabled: !!defaultLocationsCompany,
+  });
+  const awayFromDefault = (userId: string | null | undefined, lines: LocationHours[]) => {
+    const usual = defaultLocationFor(defaultLocationsQ.data, userId);
+    return hasLocations ? lines.filter((l) => l.locationId !== usual) : [];
+  };
+  /** Where one shift was worked away from the default: the place, with hours if it moved. */
+  const shiftPlaces = (userId: string | null | undefined, split: LocationHours[] | undefined) => {
+    const away = awayFromDefault(userId, split ?? []);
+    if (away.length === 0) return null;
+    return split!.length > 1 ? byLocationText(away) : locationName(away[0].locationId);
+  };
   const payCodes = usePayCodes(cardCompanyId);
   const [payCodesOpen, setPayCodesOpen] = useState(false);
   /** The rules this card is worked out by: the person's team's, else the company's. */
@@ -614,7 +642,7 @@ function TimecardsPage() {
           .gte("at", fetchFrom)
           .lt("at", fetchTo)
           .order("at", { ascending: true }),
-        defaultLocationOf(qc, cardCompanyId!),
+        qc.fetchQuery(defaultLocationsQuery(cardCompanyId)),
       ]);
       if (error) throw error;
       return punchesInPeriod(
@@ -1065,7 +1093,7 @@ function TimecardsPage() {
           .gte("at", fetchFrom)
           .lt("at", fetchTo)
           .order("at", { ascending: true }),
-        defaultLocationOf(qc, company!.id),
+        qc.fetchQuery(defaultLocationsQuery(company!.id)),
       ]);
       if (error) throw error;
       return punchesInPeriod(
@@ -1639,6 +1667,8 @@ function TimecardsPage() {
     cardRules.schedule_ot_threshold_minutes,
     scheduledShifts,
   ]);
+  /** The period's hours worked away from this person's default location. */
+  const awayLocations = awayFromDefault(targetUserId, grouped.byLocation);
 
   /** The Notes form's day, kept inside the period on screen. */
   const noteFormDay =
@@ -1966,13 +1996,11 @@ function TimecardsPage() {
               decimal: dec(grouped.periodDiff),
             }
           : null,
-      byLocation: hasLocations
-        ? grouped.byLocation.map((l) => ({
-            name: locationName(l.locationId),
-            hours: fmtHours(l.workedMs),
-            decimal: dec(l.workedMs),
-          }))
-        : [],
+      byLocation: awayLocations.map((l) => ({
+        name: locationName(l.locationId),
+        hours: fmtHours(l.workedMs),
+        decimal: dec(l.workedMs),
+      })),
       overtimeNote: cardOvertimeNote,
       absences: absenceSummary.map((a) => ({ label: a.label, days: daysText(a.days) })),
       roundNote: `${grouped.rounding ? t("Punch times shown as recorded. Hours count clock-in and clock-out rounded to the half hour; actual hours worked: {hours}.", { hours: dec(grouped.actualWorkedMs) }) : t("Punch times shown as recorded.")} ${t("Unpaid break time is deducted from hours worked; paid break time is not.")}`,
@@ -2076,9 +2104,7 @@ function TimecardsPage() {
       diffRule && grouped.periodDiff > 0
         ? { label: diffRule.diff_label, ms: grouped.periodDiff }
         : null,
-    byLocation: hasLocations
-      ? grouped.byLocation.map((l) => ({ name: locationName(l.locationId), ms: l.workedMs }))
-      : [],
+    byLocation: awayLocations.map((l) => ({ name: locationName(l.locationId), ms: l.workedMs })),
     overtimeNote: cardOvertimeNote,
     roundedActualMs: grouped.rounding ? grouped.actualWorkedMs : null,
     formatTime: (iso) => fmtTime(iso),
@@ -2617,10 +2643,10 @@ function TimecardsPage() {
                                 {r.position && (
                                   <div className="text-xs text-muted-foreground">{r.position}</div>
                                 )}
-                                {hasLocations && r.byLocation.length > 0 && (
+                                {awayFromDefault(r.id, r.byLocation).length > 0 && (
                                   <div className="flex items-center gap-1 text-xs text-muted-foreground">
                                     <MapPin className="h-3 w-3 shrink-0" />
-                                    {byLocationText(r.byLocation)}
+                                    {byLocationText(awayFromDefault(r.id, r.byLocation))}
                                   </div>
                                 )}
                               </div>
@@ -2683,9 +2709,9 @@ function TimecardsPage() {
                                       {t("still clocked in")}
                                     </span>
                                   )}
-                                  {hasLocations && (
+                                  {shiftPlaces(r.id, span.byLocation) && (
                                     <span className="ml-2 text-xs text-muted-foreground">
-                                      · {shiftPlaces(span.byLocation, span.locationId)}
+                                      · {shiftPlaces(r.id, span.byLocation)}
                                     </span>
                                   )}
                                 </td>
@@ -2738,7 +2764,7 @@ function TimecardsPage() {
                 )}
               </table>
             </div>
-            {hasLocations && everyoneByLocation.length > 0 && (
+            {everyone.some((r) => awayFromDefault(r.id, r.byLocation).length > 0) && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-sm">
                 <span className="flex items-center gap-1.5 font-medium text-foreground">
                   <MapPin className="h-4 w-4 text-muted-foreground" />
@@ -2950,16 +2976,18 @@ function TimecardsPage() {
                                   ))}
                               </select>
                             ) : (
-                              <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
-                                <MapPin className="h-3 w-3" />
-                                {shiftPlaces(grouped.splits.get(p.in.at), p.in.location_id)}
-                              </span>
+                              shiftPlaces(targetUserId, grouped.splits.get(p.in.at)) && (
+                                <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
+                                  <MapPin className="h-3 w-3" />
+                                  {shiftPlaces(targetUserId, grouped.splits.get(p.in.at))}
+                                </span>
+                              )
                             ))}
                           {hasLocations &&
                             canEditCard &&
                             (grouped.splits.get(p.in.at)?.length ?? 0) > 1 && (
                               <span className="text-xs text-muted-foreground">
-                                {byLocationText(grouped.splits.get(p.in.at)!)}
+                                {shiftPlaces(targetUserId, grouped.splits.get(p.in.at))}
                               </span>
                             )}
                         </div>
@@ -3188,13 +3216,13 @@ function TimecardsPage() {
                   ))}
                 </div>
               )}
-              {hasLocations && grouped.byLocation.length > 0 && (
+              {awayLocations.length > 0 && (
                 <div className="border-t border-border px-4 py-3 text-sm">
                   <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     <MapPin className="h-3.5 w-3.5" />
                     {t("Hours by location")}
                   </div>
-                  {grouped.byLocation.map((l) => (
+                  {awayLocations.map((l) => (
                     <div
                       key={l.locationId ?? "none"}
                       className="grid grid-cols-[1fr_auto] gap-2 py-0.5"

@@ -751,7 +751,7 @@ function LocationsTab({ companyId }: { companyId: string }) {
   const defaultRow = rows.find((l) => l.id === defaultId) ?? null;
 
   function refreshWorksite() {
-    for (const key of ["locations", "company-default-location", "timeclock-company", "worksite"]) {
+    for (const key of ["locations", "company-default-location", "default-locations", "timeclock-company", "worksite"]) {
       qc.invalidateQueries({ queryKey: [key] });
     }
   }
