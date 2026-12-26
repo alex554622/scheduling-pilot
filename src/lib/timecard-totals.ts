@@ -67,6 +67,12 @@ export function shownAt(p: { at: string }): string {
 /** A paid 10-minute break still counts as time worked; 30 and 60 do not. */
 export const PAID_BREAK_MINUTES = 10;
 
+/**
+ * How early someone can end a break and still have taken all of it. Tapping
+ * "End break" a few seconds before the time is up is not a break cut short.
+ */
+export const BREAK_GRACE_MS = 60_000;
+
 export interface BreakReading {
   /** Clock time actually spent away from the floor. */
   elapsedMs: number;
@@ -74,7 +80,7 @@ export interface BreakReading {
   countedMs: number;
   /** How far past the picked length it ran; 0 when it stayed inside. */
   overMs: number;
-  /** How far short they came back; 0 when they took the whole break. */
+  /** How far short they came back; 0 when they took the whole break, give or take the grace. */
   shortMs: number;
   /** Back on the clock before the break was up — a break that did not happen. */
   incomplete: boolean;
@@ -93,7 +99,8 @@ export interface BreakReading {
  *  - **A break cut short is recorded as what it was, and flagged.** A 30-minute
  *    meal break taken in 22 minutes is a break that did not happen, so the
  *    shorter time is what comes off the shift and `incomplete` says why the
- *    card should be looked at.
+ *    card should be looked at. Less than a minute short (`BREAK_GRACE_MS`) is
+ *    not cut short: it is recorded as the full length and not flagged.
  *
  * With no length on the punch — an older row, or a break opened before lengths
  * existed — there is nothing to measure against: the clock time stands and
@@ -112,10 +119,13 @@ export function readBreak(
   const elapsed = Math.max(0, elapsedMs);
   const allowance = pickedMinutes && pickedMinutes > 0 ? pickedMinutes * 60_000 : null;
   const overMs = allowance == null ? 0 : Math.max(0, elapsed - allowance);
-  const shortMs = allowance == null ? 0 : Math.max(0, allowance - elapsed);
+  const early = allowance == null ? 0 : Math.max(0, allowance - elapsed);
+  const inGrace = early > 0 && early < BREAK_GRACE_MS;
+  const shortMs = inGrace ? 0 : early;
   return {
     elapsedMs: elapsed,
-    countedMs: cap && allowance != null ? Math.min(elapsed, allowance) : elapsed,
+    countedMs:
+      allowance != null && (inGrace || (cap && elapsed > allowance)) ? allowance : elapsed,
     overMs,
     shortMs,
     incomplete: shortMs > 0,

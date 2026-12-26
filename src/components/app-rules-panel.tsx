@@ -488,7 +488,7 @@ export function AppRulesPanel() {
                 </p>
                 <p className="mt-1.5 text-xs text-muted-foreground">
                   {t(
-                    "Coming back early is never rounded up: a 30 taken in 22 counts as 22 and the day is flagged as an incomplete break, whichever way this is set.",
+                    "Coming back less than a minute early counts as the full break. Any earlier is never rounded up: a 30 taken in 22 counts as 22 and the day is flagged as an incomplete break, whichever way this is set.",
                   )}
                 </p>
               </div>

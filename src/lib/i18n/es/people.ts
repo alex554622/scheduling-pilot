@@ -280,8 +280,8 @@ export const people: Record<string, string> = {
     "Cada registro guarda dónde se hizo. Solo los administradores de la empresa pueden ver esas ubicaciones.",
   "A 30-minute break that ran 37 comes off the shift as 30, so an overrun is yours to manage rather than theirs to pay for. Timecards still show how far over it went. Switch this off to charge the clock time as it was recorded.":
     "Un descanso de 30 minutos que duró 37 se descuenta del turno como 30, así el exceso lo administras tú y no lo paga el empleado. Las tarjetas de tiempo aún muestran cuánto se pasó. Desactiva esto para descontar el tiempo del reloj tal como se registró.",
-  "Coming back early is never rounded up: a 30 taken in 22 counts as 22 and the day is flagged as an incomplete break, whichever way this is set.":
-    "Regresar antes nunca se redondea hacia arriba: un descanso de 30 tomado en 22 cuenta como 22 y el día se marca con un descanso incompleto, sin importar cómo esté configurado.",
+  "Coming back less than a minute early counts as the full break. Any earlier is never rounded up: a 30 taken in 22 counts as 22 and the day is flagged as an incomplete break, whichever way this is set.":
+    "Regresar menos de un minuto antes cuenta como el descanso completo. Regresar más temprano nunca se redondea hacia arriba: un descanso de 30 tomado en 22 cuenta como 22 y el día se marca con un descanso incompleto, sin importar cómo esté configurado.",
   "Break reminders": "Recordatorios de descanso",
   "Flags anyone on the dashboard who has been working this long without a break. Taking one clears the flag; a manager can also dismiss it.":
     "Marca en el panel a quien lleve trabajando este tiempo sin descanso. Tomar uno quita la marca; un gerente también puede descartarla.",
